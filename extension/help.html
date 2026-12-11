@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网络学堂资料同步帮助</title>
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="help.css">
+<main class="help-view">
+  <header>
+    <h1>使用帮助</h1>
+    <div class="toolbar">
+      <label>主题 <select id="themeMode"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+      <label>字号 <select id="fontSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extra-large">特大</option></select></label>
+    </div>
+  </header>
+  <nav class="app-nav" aria-label="扩展页面">
+    <a href="panel.html">同步</a>
+    <a href="panel.html#rules">资料目录与规则</a>
+    <a href="report.html">同步历史</a>
+    <a href="help.html" aria-current="page">帮助</a>
+  </nav>
+  <section id="install" aria-labelledby="startHeading">
+    <h2 id="startHeading">第一次使用</h2>
+    <ol>
+      <li>从扩展发布页下载并运行同版本的 <code>WebLearningSetup.exe</code>，回扩展点击「重新检测」。</li>
+      <li>在当前 Chrome 中登录清华网络学堂。到「资料目录与规则」选学期和本地资料目录，点「读取目录和课程」。</li>
+      <li>核对课程路径，等规则自动保存后切到「同步」，点击「仅检查」。核对预计位置，勾选需要下载的资料。</li>
+    </ol>
+    <div class="actions guide-actions">
+      <a class="button" href="panel.html">打开同步</a>
+      <a class="button plain" href="USER_GUIDE.md" download="网络学堂资料同步使用指南.md">下载详细使用指南</a>
+    </div>
+  </section>
+  <section aria-labelledby="tasksHeading">
+    <h2 id="tasksHeading">常用操作</h2>
+    <details open><summary>先看要下载什么</summary>
+      <p>填写本次课程和筛选条件，点顶部「仅检查」。核对右侧的预计位置，勾选需要的条目，再点「下载选中资料」。熟悉规则后可使用顶部「更新资料」。</p>
+    </details>
+    <details><summary>补查去年的课程</summary>
+      <p>在「学期」选「指定学期」，填 <code>2025-2026夏</code> 之类的学期。读取课程并确认后，再选择需要补查的日期范围。</p>
+    </details>
+    <details><summary>使用已有的课程文件夹和命名</summary>
+      <p>学堂叫「抽象代数」、本地叫 <code>抽代</code> 时，把课程相对路径填成 <code>抽代</code>，点「从此路径读取命名样例」。目录可以填 <code>作业/questions</code> 或 <code>第{number_cn}讲</code>，文件名可以填 <code>{title}</code>。保存前可核对示例。</p>
+    </details>
+    <details><summary>整理编程作业的 ZIP</summary>
+      <p>在对应课程勾选「按作业编号匹配文件夹并解压 ZIP」。新归档的题目 ZIP 会尝试匹配 <code>HW2</code>、<code>Project</code> 等文件夹。内容相同可复用，内容不同会另存，原 ZIP 保留。</p>
+    </details>
+    <details><summary>查看来源、失败项和旧记录</summary>
+      <p>点「查看本次报告」看发布或生效时间、归档路径和跳过原因。顶部的「同步历史」可翻查先前批次。报告可标记为已核对。</p>
+    </details>
+    <details><summary>何时使用 Agent</summary>
+      <p>点「待分类资料」可以直接确认归类，或复制摘要询问常用的 AI。需要授权 Agent 读取本机文件封面时，可接入本地 MCP。</p>
+    </details>
+  </section>
+  <section id="filtersHelp" aria-labelledby="filtersHeading">
+    <h2 id="filtersHeading">筛选示例</h2>
+    <ul>
+      <li><strong>只查某门课的作业题。</strong>在本次课程填课程名，在资料类型只勾「全部作业题目」。需要指定文件格式时，展开「更多筛选」。点顶部「仅检查」查看结果。</li>
+      <li><strong>只查 PDF 预习资料。</strong>资料类型只勾「预习」，文件格式选「指定格式」后只勾 <code>.pdf</code>。标题、栏目或可见附件名明确有「预习」字样的 PDF 课件才会入选。</li>
+    </ul>
+    <p>例如同一门课同时有 PDF 作业题和 PDF 课件，选择「只查 PDF」会保留两类。再只勾「作业题目」，就只剩 PDF 作业题。</p>
+  </section>
+  <section aria-labelledby="faqHeading">
+    <h2 id="faqHeading">常见问题</h2>
+    <details><summary>为什么资料显示「日期未知」</summary>
+      <p>有些已批改作业的页面只显示提交、批阅或截止时间。筛选作业题使用明确显示的生效或发布时间。截止日期落在范围内时，发布时间仍可能未知。</p>
+    </details>
+    <details><summary>为什么登录正常却提示无法连接本地程序</summary>
+      <p>运行当前扩展版本对应的 <code>WebLearningSetup.exe</code>，再点击「重新检测」。如果是商店版，请用商店配套安装包。开发版安装包可能只允许开发版扩展连接。</p>
+    </details>
+    <details><summary>仅检查会改动我的文件吗</summary>
+      <p>仅检查不下载或修改课程文件，会保存一份本机报告。修改目录与命名规则后需要确认保存，新的归档才使用新规则。</p>
+    </details>
+  </section>
+</main>
+<script type="module" src="help.js"></script>
+</html>

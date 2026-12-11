@@ -1,0 +1,37 @@
+{
+  "manifest_version": 3,
+  "name": "网络学堂资料同步",
+  "description": "使用已登录的清华网络学堂，检查缺项并按本地规则归档。",
+  "version": "0.2.0",
+  "minimum_chrome_version": "120",
+  "icons": {"16":"icon-16.png","48":"icon-48.png","128":"icon-128.png"},
+  "permissions": [
+    "nativeMessaging",
+    "downloads",
+    "scripting",
+    "alarms",
+    "storage"
+  ],
+  "host_permissions": [
+    "https://learn.tsinghua.edu.cn/*"
+  ],
+  "background": {
+    "service_worker": "worker.js",
+    "type": "module"
+  },
+  "action": {
+    "default_title": "打开网络学堂资料同步"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/*"
+      ],
+      "js": [
+        "presence.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAwjgWkAnElGAG/Xjz0N2+5xruMhQ6ZM4I8pWNZnRzZkS+aI0mzjsIetS272YyHZeCDvrD03KF8CFox+b+CoudSdzgwtEOsnA3YJw/fOinUL2C6/4hxLBiWgsOEejx7qlgw0jDXk/VHlTr1mdMbWmfz0VIzjAxmbh3PxFlw/HusouIzVMWka0qjRIX8eCdmE36jrQy2jtwpv4Lmure42+Dd6Yv3pkrgusAQ5eCB4r0tEvcRCOYeO9NL3pAJu86hBeRTsOXH43BhbO8CrN9J5fur41aoUFnNiMIq0hwz9FPFGKdHZecfCIFZ4fU+2te1C3azsuodYUUZ1A8aoej6HLWkQIDAQAB"
+}

@@ -1,0 +1,7 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "web-learning-downloader",
+  "displayName": "网络学堂资料同步",
+  "description": "通过本地归档工具同步清华网络学堂课程资料，检查下载结果并协助分类。",
+  "version": "0.2.0"
+}

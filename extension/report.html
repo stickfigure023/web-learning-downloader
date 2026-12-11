@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网络学堂同步记录</title>
+<link rel="stylesheet" href="panel.css">
+<link rel="stylesheet" href="report.css">
+<main class="report-view">
+  <header>
+    <h1 id="title">同步历史</h1>
+    <div class="toolbar">
+      <label>主题 <select id="themeMode"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+      <label>字号 <select id="fontSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extra-large">特大</option></select></label>
+    </div>
+  </header>
+  <nav class="app-nav" aria-label="扩展页面">
+    <a href="panel.html">同步</a>
+    <a href="panel.html#rules">资料目录与规则</a>
+    <a href="report.html" aria-current="page">同步历史</a>
+    <a href="help.html">帮助</a>
+  </nav>
+  <div class="report-actions report-controls">
+    <a id="back" class="button plain" href="report.html" hidden>返回历史列表</a>
+    <button id="retryFailures" class="plain" hidden disabled>重试选中失败项</button>
+    <button id="refresh" class="plain">刷新</button>
+  </div>
+  <p id="message" role="status" aria-live="polite"></p>
+  <section id="metadata" hidden>
+    <p id="details"></p>
+    <p id="root"></p>
+    <p id="counts"></p>
+    <ul id="warnings" hidden></ul>
+    <div class="report-actions review-actions">
+      <label class="check"><input id="showAll" type="checkbox">显示已存在和已跳过的条目</label>
+      <button id="review" class="plain" hidden>标记为已核对</button>
+    </div>
+  </section>
+  <section class="report-table" aria-label="同步记录">
+    <table><thead id="head"></thead><tbody id="body"></tbody></table>
+    <p id="empty" hidden></p>
+  </section>
+  <nav class="report-actions" aria-label="翻页">
+    <button id="previous" class="plain">上一页</button>
+    <span id="page"></span>
+    <button id="next" class="plain">下一页</button>
+  </nav>
+</main>
+<script type="module" src="report.js"></script>
+</html>

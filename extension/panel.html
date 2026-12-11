@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>网络学堂资料同步</title>
+<link rel="stylesheet" href="panel.css">
+<main class="workbench">
+  <header>
+    <div><h1>网络学堂资料同步</h1><p id="semester"></p></div>
+    <div class="toolbar">
+      <label>主题 <select id="themeMode"><option value="auto">跟随系统</option><option value="light">浅色</option><option value="dark">深色</option></select></label>
+      <label>字号 <select id="fontSize"><option value="small">小</option><option value="normal">标准</option><option value="large">大</option><option value="extra-large">特大</option></select></label>
+    </div>
+  </header>
+  <nav class="app-nav" aria-label="扩展页面">
+    <a id="syncNav" href="panel.html#sync" aria-current="page">同步</a>
+    <a id="rulesNav" href="panel.html#rules">资料目录与规则</a>
+    <a href="report.html">同步历史</a>
+    <a href="help.html">帮助</a>
+  </nav>
+  <section id="syncBar" class="sync-bar" aria-labelledby="syncHeading" hidden>
+    <div class="sync-toolbar">
+      <h2 id="syncHeading" tabindex="-1">同步资料</h2>
+      <div class="actions"><button id="sync" disabled>更新资料</button><button id="scan" class="plain" disabled>仅检查</button></div>
+      <a id="setupAgain" class="button plain" href="#rules">资料目录与规则</a>
+    </div>
+    <p id="syncContext" class="muted" hidden></p>
+  </section>
+  <p id="message" role="status" aria-live="polite"></p>
+  <section id="connection" hidden>
+    <h2>检查安装</h2>
+    <p id="hostStatus" role="status"></p>
+    <div class="actions">
+      <a id="installerLink" class="button" href="help.html#install" target="_blank" rel="noopener">获取 Windows 安装包</a>
+      <button id="checkHost" class="plain">重新检测</button>
+    </div>
+  </section>
+  <div id="syncView" class="workspace-grid" hidden>
+  <div class="workspace-form">
+  <section id="controls" hidden>
+    <h2>本次筛选</h2>
+    <div class="run-basics">
+      <label>本次课程<input id="runCourses" data-draft="courses" placeholder="留空为全部，用逗号分隔课程"></label>
+      <div id="runPeriod"></div>
+    </div>
+    <div id="quickFilters"></div>
+    <details id="runOptions"><summary>更多筛选</summary>
+      <div id="runFilter"></div>
+      <details class="filter-help"><summary>这些筛选项是什么意思</summary>
+        <ul>
+          <li><strong>资料类型</strong>按用途选择。例如只勾「预习」，只查能识别为预习的课件。<strong>文件格式</strong>按扩展名选择。两项都设了时，文件需要同时满足。</li>
+          <li>预习、课堂笔记、选做题和选做题答案由扩展根据学堂可见标题、栏目或附件名中的明确字样识别。讲次编号或日期格式仅用于命名。</li>
+          <li><strong>时间范围</strong>看学堂发布或生效日期。<strong>大小上限</strong>与「超限」一同使用。大小、日期未知时可选择询问、跳过或允许。</li>
+          <li><strong>本地文件缺失</strong>处理以前已归档、现在找不到的文件。<strong>分类不明</strong>决定资料要暂缓，还是先存入待分类。</li>
+          <li><strong>检查已知版本</strong>通常用增量检查。怀疑老师替换了附件时，再选重新下载校验。</li>
+        </ul>
+        <a href="help.html#filtersHelp">更多筛选示例</a>
+      </details>
+    </details>
+  </section>
+  </div>
+  <aside id="results" class="result-panel" aria-labelledby="resultsHeading">
+    <h2 id="resultsHeading">本次同步</h2>
+    <p id="resultEmpty" class="muted">开始同步或检查后，结果会显示在这里。</p>
+    <div id="runResults" hidden>
+      <p id="counts" role="status"></p>
+      <a id="currentReport" class="button plain" hidden>查看本次报告</a>
+      <a id="disabledRules" class="button plain" href="#rules" hidden>查看停用课程的规则</a>
+      <a id="loginLink" class="button plain" href="https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/" target="_blank" rel="noopener" hidden>打开网络学堂登录</a>
+      <ul id="warnings"></ul>
+      <div id="selectionBar" class="selection-bar" hidden>
+        <p id="selectedCount" role="status"></p>
+        <div class="actions">
+          <button id="approve" disabled>下载选中资料</button>
+          <button id="selectRegular" class="plain">全选</button>
+          <button id="clearSelection" class="plain" disabled>清空选择</button>
+        </div>
+        <small id="selectHint" hidden>待确认项请单独勾选。</small>
+      </div>
+      <div id="candidates"></div>
+      <section id="retryGroup" hidden aria-labelledby="retryHeading">
+        <h3 id="retryHeading">失败项</h3><div id="retryItems"></div>
+        <button id="retry" class="plain">重试选中项</button>
+      </section>
+      <ul id="files"></ul>
+    </div>
+    <details id="pendingActions" hidden><summary>待分类资料</summary>
+      <p class="muted">复制标题、原文件名和候选目录，可粘贴给常用的 AI。请先确认这些名称可以分享。</p>
+      <div class="actions"><button id="readPending" class="plain">查看待分类项</button><button id="copyPending" class="plain">复制待分类摘要</button></div>
+      <div id="pendingList"></div>
+      <p id="pendingMessage" role="status"></p>
+    </details>
+  </aside>
+  </div>
+  <div id="rulesView" class="rules-view" hidden>
+    <section class="rules-toolbar" aria-labelledby="rulesHeading">
+      <div class="rules-heading">
+        <h2 id="rulesHeading" tabindex="-1">资料目录与规则</h2>
+      </div>
+      <p id="rulesNotice" class="muted" role="status"></p>
+    </section>
+  <section id="setup" hidden>
+    <h2>学期与本地目录</h2>
+    <p class="muted">在当前 Chrome 登录<a href="https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/" target="_blank" rel="noopener">网络学堂</a>后读取课程。可以沿用已有目录，也可以选一个空目录。</p>
+    <div class="directory-fields">
+      <div class="term-fields">
+        <label>学期<select id="termMode" data-draft="termMode"><option value="auto">按目录识别，默认当前学期</option><option value="current">当前学期</option><option value="custom">指定学期</option></select></label>
+        <label id="termLabel" hidden>学期名称<input id="termInput" data-draft="termInput" placeholder="例如 2025-2026夏"></label>
+      </div>
+      <label>本地资料根目录<input id="root" data-draft="root" placeholder="例如 D:\大学学习资料\2026-2027秋"></label>
+    </div>
+    <div class="actions"><button id="browse" class="plain">选择文件夹</button><button id="infer">读取目录和课程</button></div>
+    <p id="inference" hidden>可核对并调整下方的课程路径，修改会自动保存。</p>
+  </section>
+  <section id="settings" hidden>
+    <h2>归档规则</h2>
+    <details><summary>高级设置 · 全局偏好</summary>
+      <div id="globalFilter"></div>
+      <label class="check"><input id="agent" data-draft="agent" type="checkbox">允许 Agent 处理待分类资料</label>
+      <label class="check"><input id="agentDefault" data-draft="agentDefault" type="checkbox">课程默认启用 Agent 协助</label>
+    </details>
+    <details id="courseDetails">
+      <summary>课程与归档路径</summary>
+      <details class="template-help">
+        <summary>命名模板说明 · 花括号里的变量</summary>
+        <p>花括号里是本扩展的占位符，归档时会自动替换。括号外的文字会原样保留。请用单层花括号。</p>
+        <ul>
+          <li><strong>归档目录</strong>通常填写课程下的路径，如 <code>作业/questions</code>。按讲次归档时，目录最后一层可写 <code>第{number_cn}讲</code>、<code>第{number}讲</code> 或 <code>第{number:02d}讲</code>。</li>
+          <li><strong>文件名模板</strong>填写文件名，扩展名会自动保留。<code>{title}</code> 取学堂条目标题，<code>{topic}</code> 取识别出的主题。</li>
+          <li><code>{number}</code>、<code>{number_cn}</code>、<code>{number:02d}</code> 分别生成 <code>2</code>、<code>二</code>、<code>02</code>。</li>
+          <li>其他变量有 <code>{year}</code>（学堂日期的年份）、<code>{lesson_md}</code>（从符合格式的课件原名提取的月日）、<code>{hint}</code>（有提示时填「与提示」）。</li>
+        </ul>
+        <p>例如，学堂标题「第二课_内容提要」配合目录 <code>第{number_cn}讲</code> 和文件名 <code>{title}</code>，会归档为 <code>第二讲/第二课_内容提要.pdf</code>。</p>
+      </details>
+      <label id="courseSearchField" hidden>查找课程<input id="courseSearch" type="search" placeholder="课程名、课号或归档路径"></label>
+      <p id="courseSearchEmpty" class="muted" role="status" hidden>没有匹配的课程。</p>
+      <div id="courses"></div>
+    </details>
+  </section>
+  </div>
+</main>
+<template id="filters">
+  <div class="filter-grid">
+    <label>时间范围<select data-key="period"><option value="">继承</option><option value="7">最近 7 天</option><option value="14">最近 14 天</option><option value="month">最近一个月</option><option value="30">最近 30 天</option><option value="custom">指定日期</option><option value="all">全部</option></select></label>
+    <fieldset class="filter-wide filter-choice" data-key="kinds"><legend>资料类型</legend></fieldset>
+    <div class="date-range"><label>开始日期<input type="date" data-key="start"></label><label>结束日期<input type="date" data-key="end"></label></div>
+    <fieldset class="filter-wide filter-choice" data-key="extensions"><legend>文件格式</legend></fieldset>
+    <label>大小上限（MB）<input type="number" min="1" data-key="max_bytes"></label>
+    <label>超限<select data-key="oversize"><option value="">继承</option><option value="ask">询问</option><option value="skip">跳过</option><option value="allow">允许</option></select></label>
+    <label>大小未知<select data-key="unknown_size"><option value="">继承</option><option value="ask">询问</option><option value="skip">跳过</option><option value="allow">允许</option></select></label>
+    <label>日期未知<select data-key="unknown_date"><option value="">继承</option><option value="ask">询问</option><option value="skip">跳过</option><option value="allow">允许</option></select></label>
+    <label>本地文件缺失<select data-key="missing"><option value="">继承</option><option value="ask">询问</option><option value="skip">跳过</option><option value="restore">补回</option></select></label>
+    <label>习题课<select data-key="exclude_exercises"><option value="">继承</option><option value="true">跳过</option><option value="false">包含</option></select></label>
+    <label>课堂回放<select data-key="exclude_replays"><option value="">继承</option><option value="true">跳过</option><option value="false">包含</option></select></label>
+    <label>分类不明<select data-key="uncertain"><option value="">继承</option><option value="folder">存入待分类</option><option value="ask">暂缓并询问</option></select></label>
+    <label>检查已知版本<select data-key="rehash"><option value="">继承</option><option value="true">重新下载校验</option><option value="false">增量检查</option></select></label>
+  </div>
+</template>
+<script type="module" src="panel.js"></script>
+</html>

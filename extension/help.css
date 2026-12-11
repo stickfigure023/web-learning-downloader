@@ -1,0 +1,7 @@
+.help-view { max-width: 1050px; }
+.help-view section { line-height: 1.6; }
+.help-view ol { margin: .25rem 0 .9rem; padding-left: 1.35rem; }
+.help-view details { border-top: 1px solid var(--border); margin: 0; padding: .72rem 0; }
+.help-view details p { margin-top: .5rem; }
+.help-view code { color: var(--accent); overflow-wrap: anywhere; }
+.guide-actions { margin: .85rem 0 0; }

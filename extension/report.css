@@ -1,0 +1,12 @@
+.report-actions{display:flex;align-items:center;gap:.65rem;flex-wrap:wrap}
+.report-controls{justify-content:flex-end}
+.report-controls #back{margin-right:auto}
+.review-actions{justify-content:space-between;margin-top:.5rem}
+.report-table{padding:0;overflow:auto}
+table{width:100%;min-width:39rem;border-collapse:collapse;text-align:left}
+th,td{padding:.75rem;vertical-align:top;border-bottom:1px solid var(--border);max-width:23rem;overflow-wrap:anywhere}
+th{white-space:nowrap;background:var(--shade);color:var(--ink)}
+tbody tr:last-child td{border-bottom:0} tbody tr:hover{background:var(--hover)}
+td small{margin-top:.25rem}
+#root{overflow-wrap:anywhere} #empty{padding:.75rem}
+#page{color:var(--muted)}

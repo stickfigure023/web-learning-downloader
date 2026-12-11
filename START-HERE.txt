@@ -1,0 +1,11 @@
+网络学堂资料同步 · Windows + Chrome
+
+1. 先解压整个 ZIP，再双击 WebLearningSetup.exe，点「安装或修复」。
+2. 在 Chrome 地址栏输入 chrome://extensions，开启右上角的「开发者模式」，点「加载已解压的扩展程序」，选择本 ZIP 解压后的 extension 文件夹。
+3. 在同一个 Chrome 中登录清华网络学堂。点拼图图标，打开「网络学堂资料同步」。在「资料目录与规则」选学期和资料目录，点「读取目录和课程」。看到「归档规则已保存」后，切回「同步」。
+4. 选一门课，点「仅检查」。核对预计归档路径，勾选需要的条目，再点「下载选中资料」。
+
+请保留解压后的 extension 文件夹，Chrome 会持续从该目录读取扩展。
+检查安装时遇到问题，可以打开项目的安装教程或扩展内的「帮助」。
+
+项目与教程：https://github.com/stickfigure023/web-learning-downloader

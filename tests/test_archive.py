@@ -12,7 +12,8 @@ import web_learning as core
 class ArchiveTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        base = Path(self.temp.name)
+        # The native entry point resolves the selected root before calling infer.
+        base = Path(self.temp.name).resolve()
         self.root = base / 'library'
         self.root.mkdir()
         self.folder = self.root / '抽象代数'

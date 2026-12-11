@@ -15,7 +15,7 @@ from uuid import uuid4
 import web_learning as core
 import sync_reports as reports
 
-VERSION = '0.2.0'
+VERSION = '0.2.1'
 
 
 def pick_folder():
@@ -400,7 +400,8 @@ def native():
 
 
 def mcp():
-    for line in sys.stdin:
+    # MCP stdio sends UTF-8 independently of the Windows console code page.
+    for line in sys.stdin.buffer:
         try:
             request=json.loads(line)
         except ValueError:

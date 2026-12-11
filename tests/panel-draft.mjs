@@ -84,7 +84,7 @@ test('rule edits save automatically, restore across reloads, and explain blocked
   globalThis.chrome={
     storage:{local:{get:async()=>structuredClone({...stored,status:recentStatus}),set:async value=>Object.assign(stored,structuredClone(value)),
       remove:async key=>{delete stored[key];}},onChanged:{addListener(listener){statusListener=listener;}}},
-    runtime:{getManifest:()=>({version:'0.2.0'}),sendMessage:async({op,data})=>{
+    runtime:{getManifest:()=>({version:'0.2.1'}),sendMessage:async({op,data})=>{
       if(op==='startup')return {result:{local:{version:hostVersion},config:structuredClone(config),schema}};
       if(op==='config_save'){
         if(holdSave){holdSave=false;await new Promise(resolve=>{releaseSave=resolve;});}

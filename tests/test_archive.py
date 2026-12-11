@@ -1,8 +1,11 @@
 from datetime import date
 import hashlib
+from io import BytesIO, StringIO, TextIOWrapper
+import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 from zipfile import ZipFile
 
 import host
@@ -41,6 +44,17 @@ class ArchiveTest(unittest.TestCase):
     def save_item(self,item=None,**kwargs):
         with core.database() as db:
             return core.archive(db,item or self.item,self.stage,**kwargs)
+
+    def test_mcp_reads_utf8_course_names_even_with_legacy_console_encoding(self):
+        self.save_config()
+        request={'jsonrpc':'2.0','id':1,'method':'tools/call','params':{
+            'name':'sync_courses','arguments':{'courses':['抽象代数']}}}
+        payload=(json.dumps(request,ensure_ascii=False)+'\n').encode('utf-8')
+        with patch('sys.stdin',TextIOWrapper(BytesIO(payload),encoding='cp1252')), patch('sys.stdout',StringIO()):
+            host.mcp()
+        with core.database() as db:
+            queued=host.native_call(db,'claim',{})
+        self.assertEqual(queued['params']['courses'],['抽象代数'])
 
     def test_confirmation_and_inferred_subfolder(self):
         self.assertEqual(self.courses['test-course']['rules']['题目']['directory'],'作业/questions')

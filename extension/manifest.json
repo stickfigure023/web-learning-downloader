@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "网络学堂资料同步",
   "description": "使用已登录的清华网络学堂，检查缺项并按本地规则归档。",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "minimum_chrome_version": "120",
   "icons": {"16":"icon-16.png","48":"icon-48.png","128":"icon-128.png"},
   "permissions": [

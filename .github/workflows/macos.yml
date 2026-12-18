@@ -1,0 +1,27 @@
+name: macOS checks and release package
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 -m unittest discover -s tests -v
+      - run: node --test tests/*.mjs
+      - run: ./build-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: web-learning-downloader-macos
+          path: |
+            dist/WebLearning-macOS.zip
+            dist/WebLearning-macOS.zip.sha256

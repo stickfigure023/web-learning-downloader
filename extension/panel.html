@@ -80,7 +80,11 @@
       <div id="candidates"></div>
       <section id="retryGroup" hidden aria-labelledby="retryHeading">
         <h3 id="retryHeading">失败项</h3><div id="retryItems"></div>
-        <button id="retry" class="plain">重试选中项</button>
+        <div class="actions">
+          <button id="retry" class="plain">重试选中项</button>
+          <button id="selectAllRetry" class="plain">全选</button>
+          <button id="clearRetrySelection" class="plain" disabled>取消全选</button>
+        </div>
       </section>
       <ul id="files"></ul>
     </div>

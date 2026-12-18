@@ -19,6 +19,18 @@ VERSION = '0.2.1'
 
 
 def pick_folder():
+    if sys.platform == 'darwin':
+        import subprocess
+        proc = subprocess.run(
+            ['osascript', '-e', 'POSIX path of (choose folder with prompt "选择网络学堂资料根目录")'],
+            capture_output=True, text=True, check=False,
+        )
+        if proc.returncode != 0:
+            if '-128' in proc.stderr or 'User canceled' in proc.stderr:
+                return None
+            raise ValueError('无法打开 macOS 目录选择器，请直接输入本机目录路径')
+        selected = proc.stdout.strip()
+        return selected.rstrip('/') or '/' if selected else None
     if sys.platform != 'win32':
         raise ValueError('请直接输入本机目录路径')
     import ctypes as c

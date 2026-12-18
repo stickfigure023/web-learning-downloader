@@ -374,6 +374,7 @@ function summary(value){
     if(item.error)details.append(node('small',item.error));
     label.append(check,details);$('retryItems').append(label);
   }
+  updateRetrySelection();
   for(const item of list.filter(x=>!['known','identical'].includes(x.status)||x.unpacked_path||x.unpack_warning).slice(-90)){
     if(candidateSources.has(item.source))continue;
     if(canRetry&&item.status==='download_error')continue;
@@ -528,6 +529,19 @@ $('clearSelection').addEventListener('click',()=>{
   for(const input of $('candidates').querySelectorAll('input:checked'))input.checked=false;
   updateSelection();
 });
+function updateRetrySelection(){
+  const selected=$('retryItems').querySelectorAll('input:checked').length;
+  if($('clearRetrySelection'))$('clearRetrySelection').disabled=!selected;
+}
+$('retryItems').addEventListener('change',updateRetrySelection);
+$('selectAllRetry')?.addEventListener('click',()=>{
+  for(const input of $('retryItems').querySelectorAll('input'))input.checked=true;
+  updateRetrySelection();
+});
+$('clearRetrySelection')?.addEventListener('click',()=>{
+  for(const input of $('retryItems').querySelectorAll('input:checked'))input.checked=false;
+  updateRetrySelection();
+});
 task('retry',async()=>{
   if(ruleDraft)throw Error('请先完成归档设置。');
   const sources=[...$('retryItems').querySelectorAll('input:checked')].map(input=>input.value);
@@ -578,8 +592,13 @@ task('readPending',async()=>{
 
 let watchingStatus=false;
 let bufferedStatus;
+const isMac=/Mac|Macintosh/i.test(globalThis.navigator?.userAgent||globalThis.navigator?.platform||'');
 async function initialize(){
-  if(installerUrl)$('installerLink').href=installerUrl;
+  if(isMac){
+    $('installerLink').href='help.html#install';
+    $('installerLink').textContent='查看 macOS 安装说明';
+    $('root').placeholder='例如 /Users/你的用户名/Documents/2026-2027秋';
+  }else if(installerUrl)$('installerLink').href=installerUrl;
   if(!watchingStatus){
     chrome.storage.onChanged.addListener(changes=>{
       if(!changes.status?.newValue)return;
@@ -595,7 +614,9 @@ async function initialize(){
   }catch(error){
     $('connection').hidden=false;
     $('hostStatus').textContent=error.message.includes('本地操作不存在')?`已装旧版归档程序。请安装 ${expected} 版。`
-      : 'Chrome 尚未连接本地归档程序。请先安装 Windows 组件，再重新检测。';
+      : isMac
+        ? `Chrome 尚未连接本地归档程序。请先在项目目录运行 ./install-macos.sh 注册 macOS 本地组件，再重新检测。（详情：${error.message}）`
+        : `Chrome 尚未连接本地归档程序。请先安装 Windows 组件，再重新检测。（详情：${error.message}）`;
     return;
   }
   const {local,config:saved,schema}=initial;

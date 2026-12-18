@@ -6,3 +6,4 @@ dist/
 .pilot/
 *.sqlite3*
 *.part
+scripts/run-host-macos.sh

@@ -22,7 +22,7 @@
   <section id="install" aria-labelledby="startHeading">
     <h2 id="startHeading">第一次使用</h2>
     <ol>
-      <li>从扩展发布页下载并运行同版本的 <code>WebLearningSetup.exe</code>，回扩展点击「重新检测」。</li>
+      <li>注册本地归档组件：macOS 在项目目录终端运行 <code>./install-macos.sh</code>（建议同时在 Chrome <code>chrome://settings/downloads</code> 将下载目录改为普通目录如 <code>~/ChromeDownloads</code> 以避开系统对 Downloads 的权限拦截）；Windows 运行同版本的 <code>WebLearningSetup.exe</code>。完成后回扩展点击「重新检测」。</li>
       <li>在当前 Chrome 中登录清华网络学堂。到「资料目录与规则」选学期和本地资料目录，点「读取目录和课程」。</li>
       <li>核对课程路径，等规则自动保存后切到「同步」，点击「仅检查」。核对预计位置，勾选需要下载的资料。</li>
     </ol>
@@ -66,7 +66,7 @@
       <p>有些已批改作业的页面只显示提交、批阅或截止时间。筛选作业题使用明确显示的生效或发布时间。截止日期落在范围内时，发布时间仍可能未知。</p>
     </details>
     <details><summary>为什么登录正常却提示无法连接本地程序</summary>
-      <p>运行当前扩展版本对应的 <code>WebLearningSetup.exe</code>，再点击「重新检测」。如果是商店版，请用商店配套安装包。开发版安装包可能只允许开发版扩展连接。</p>
+      <p>macOS 请在项目目录运行 <code>./install-macos.sh</code>（确认 <code>~/Library/Application Support/Google/Chrome/NativeMessagingHosts/</code> 已生成配置），Windows 请运行当前版本对应的 <code>WebLearningSetup.exe</code>，然后点击「重新检测」。如果移动了项目文件夹，需要重新运行一次安装脚本。</p>
     </details>
     <details><summary>仅检查会改动我的文件吗</summary>
       <p>仅检查不下载或修改课程文件，会保存一份本机报告。修改目录与命名规则后需要确认保存，新的归档才使用新规则。</p>

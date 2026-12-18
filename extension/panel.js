@@ -620,7 +620,7 @@ async function initialize(){
     return;
   }
   const {local,config:saved,schema}=initial;
-  const compatible=local.version===expected||expected==='0.2.1'&&['0.1.14','0.2.0'].includes(local.version);
+  const compatible=local.version===expected||expected==='0.2.2'&&['0.1.14','0.2.0','0.2.1'].includes(local.version);
   if(!compatible){
     $('connection').hidden=false;$('hostStatus').textContent=`版本需要配套更新。扩展 ${expected}，本地归档程序 ${local.version}。`;
     return;

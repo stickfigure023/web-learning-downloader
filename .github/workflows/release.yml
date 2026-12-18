@@ -1,0 +1,72 @@
+name: Build and Publish Cross-Platform Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python -X utf8 -m unittest discover -s tests -v
+      - run: ./build-windows.ps1
+      - run: |
+          $env:TEST_HOST = (Resolve-Path './dist/WebLearningHost/WebLearningHost.exe').Path
+          node --test tests/*.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: |
+            dist/WebLearning-Windows-x64.zip
+            dist/WebLearning-Windows-x64.zip.sha256
+            dist/WebLearningSetup.exe
+            dist/WebLearningSetup.exe.sha256
+
+  build-macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: python3 -m unittest discover -s tests -v
+      - run: node --test tests/*.mjs
+      - run: chmod +x build-macos.sh && ./build-macos.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: |
+            dist/WebLearning-macOS.zip
+            dist/WebLearning-macOS.zip.sha256
+
+  publish:
+    needs: [build-windows, build-macos]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$TAG" release-assets/* \
+            --repo "${{ github.repository }}" \
+            --title "${TAG} · Windows & macOS 公开试用版" \
+            --generate-notes

@@ -44,12 +44,17 @@ def now():
 
 def digest(path):
     with path.open('rb') as stream:
-        return hashlib.file_digest(stream, 'sha256').hexdigest()
+        if hasattr(hashlib, 'file_digest'):
+            return hashlib.file_digest(stream, 'sha256').hexdigest()
+        hasher = hashlib.sha256()
+        for chunk in iter(lambda: stream.read(65536), b''):
+            hasher.update(chunk)
+        return hasher.hexdigest()
 
 
 def is_link(path):
-    return path.is_symlink() or bool(getattr(path.lstat(), 'st_file_attributes', 0)
-                                     & stat.FILE_ATTRIBUTE_REPARSE_POINT)
+    reparse = getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0)
+    return path.is_symlink() or bool(reparse and (getattr(path.lstat(), 'st_file_attributes', 0) & reparse))
 
 
 def component(value):
@@ -729,7 +734,10 @@ def unpack_assignment(root, directory, source, title, original, version):
         seen = set()
         for entry in entries:
             raw = entry.orig_filename.replace('\\','/')
-            parts = tuple(component(piece) for piece in raw.removesuffix('/').split('/'))
+            raw_parts = raw.removesuffix('/').split('/')
+            if raw_parts and (raw_parts[0] == '__MACOSX' or raw_parts[-1] == '.DS_Store'):
+                continue
+            parts = tuple(component(piece) for piece in raw_parts)
             folded = tuple(piece.casefold() for piece in parts)
             mode = stat.S_IFMT(entry.external_attr >> 16)
             if folded in seen or mode not in (0,stat.S_IFREG,stat.S_IFDIR) or entry.flag_bits & 1:

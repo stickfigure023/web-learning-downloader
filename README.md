@@ -1,10 +1,20 @@
 # 网络学堂资料同步
 
-将清华网络学堂的课件、作业题、公开答案和公告附件归档到自己的文件夹。工具使用你在 Chrome 中已有的学堂登录状态。适用于 Windows x64 和 Chrome 120 或更新版本。
+将清华网络学堂的课件、作业题、公开答案和公告附件归档到自己的文件夹。工具使用你在 Chrome 中已有的学堂登录状态。适用于 macOS、Windows x64 和 Chrome 120 或更新版本。
 
 **[下载 Windows 安装包](https://github.com/stickfigure023/web-learning-downloader/releases/latest/download/WebLearning-Windows-x64.zip)** · [图文安装教程](docs/INSTALL-WINDOWS.md) · [隐私说明](PRIVACY.md)
 
 ## 安装与使用
+
+### macOS（Chrome）
+
+1. 在项目目录打开终端，运行 `./install-macos.sh` 注册 Chrome Native Messaging 本地归档组件（自动安装到 `~/Library/Application Support/WebLearningDownloader`，支持 macOS 自带的 Python 3.9+ 或 Homebrew Python 3.11+）。
+2. 在 Chrome 打开 `chrome://extensions`，开启右上角「开发者模式」，点「加载已解压的扩展程序」，选择本项目里的 `extension` 文件夹。打开扩展，如出现安装检查点「重新检测」。
+3. **macOS 下载目录权限提示**：macOS 默认限制后台归档进程读取系统的 `~/Downloads` 目录。建议在 Chrome 的 `chrome://settings/downloads` 将默认下载位置改为一个普通目录（例如 `~/ChromeDownloads`），并关闭「下载前询问每个文件的保存位置」，即可避免归档时报 `Operation not permitted`。
+4. 登录网络学堂并打开扩展，在「资料目录与规则」选学期和资料目录（支持 macOS 原生文件夹选择器），点「读取目录和课程」。核对课程路径后切回「同步」。
+5. 如需卸载本地注册，在项目目录运行 `./uninstall-macos.sh`（不会删除已归档资料）。
+
+### Windows（Chrome）
 
 1. 将 Windows ZIP 完整解压到一个长期保留的文件夹，双击里面的 `WebLearningSetup.exe`，点「安装或修复」。
 2. 在 Chrome 的 `chrome://extensions` 开启「开发者模式」，点「加载已解压的扩展程序」，选择解压包里的 `extension` 文件夹。打开扩展，出现安装检查时点「重新检测」。

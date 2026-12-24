@@ -38,15 +38,18 @@ async function waitFor(read, validate, timeout = 10000) {
   throw Error('等待页面资料加载超时');
 }
 
-export async function openPage(tab, url) {
-  if (tab.url !== schoolUrl(url)) {
-    await chrome.tabs.update(tab.id, {url:schoolUrl(url)});
+export async function openPage(tab, url, forceReload = false) {
+  const target = schoolUrl(url);
+  const before = await chrome.tabs.get(tab.id);
+  if (forceReload || before.url !== target) {
+    await chrome.tabs.update(tab.id, {url: target});
   }
   await waitFor(() => chrome.tabs.get(tab.id), t => t.status === 'complete' && !t.pendingUrl);
   const current = await chrome.tabs.get(tab.id);
   if (!current.url?.startsWith(ORIGIN + '/f/wlxt/')) {
     throw new LoginRequired('网络学堂登录已失效，请在 Chrome 中登录后重试。');
   }
+  tab.url = current.url;
   return current;
 }
 
@@ -177,7 +180,7 @@ function schoolItem(course,row,section,sectionId) {
 async function courseFiles(tab,course,options={}) {
   if (!course.links['课件']) return [];
   await openPage(tab,course.links['课件']);
-  const first=await fileRows(tab);
+  const first=await waitFor(() => fileRows(tab), r => r.empty || r.rows.length || r.section.length);
   const result=[];
   let last='';
   const sections=first.section.length?first.section:[[null,'课件',true]];
@@ -476,6 +479,24 @@ async function waitForCourseDownload(tab,fileId,attempt,startedAt){
   throw Error('Chrome 未出现与该课件编号对应的下载任务，未取得学堂前置检查结果。');
 }
 
+async function ensureCourseFileButton(tab, item) {
+  for (let pass = 0; pass < 2; pass++) {
+    await openPage(tab, item.location, pass > 0);
+    let current = await waitFor(() => fileRows(tab), r => r.empty || r.rows.length || r.section.length);
+    const section = item.sectionId ? current.section.find(s => s[0] === item.sectionId) : null;
+    if (section && !section[2]) {
+      current = await getFileSection(tab, section, current.rows.map(f => f.id).join('|'));
+    }
+    if (current.rows.some(f => f.id === item.origin_id && f.download)) return;
+    try {
+      await waitFor(() => fileRows(tab), r => r.rows.some(f => f.id === item.origin_id && f.download), 10000);
+      return;
+    } catch {
+      if (pass > 0) return;
+    }
+  }
+}
+
 export async function download(tab,item) {
   if(item.adapter==='attachment') {
     const url=schoolUrl(item.href);
@@ -483,10 +504,7 @@ export async function download(tab,item) {
     const id=await chrome.downloads.download({url,conflictAction:'uniquify',saveAs:false});
     return downloadFinished(id);
   }
-  await openPage(tab,item.location);
-  const current=await fileRows(tab);
-  const section=current.section.find(s=>s[0]===item.sectionId);
-  if(section && !section[2])await getFileSection(tab,section,current.rows.map(f=>f.id).join('|'));
+  await ensureCourseFileButton(tab, item);
   const attempt=crypto.randomUUID();
   const startedAt=Date.now();
   await triggerCourseDownload(tab,item.origin_id,attempt);

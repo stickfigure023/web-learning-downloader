@@ -15,7 +15,7 @@ from uuid import uuid4
 import web_learning as core
 import sync_reports as reports
 
-VERSION = '0.2.2'
+VERSION = '0.2.3'
 
 
 def pick_folder():

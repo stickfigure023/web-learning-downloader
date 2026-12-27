@@ -597,26 +597,36 @@ def decide(db, item, options=None, approved_items=(), today=None):
     value = config(db)
     if not value.get('confirmed'):
         raise ValueError('先确认首次归档规则')
-    root = chosen_root(value['root'])
     course = value['courses'].get(item['course_id'])
     if not course:
         return {'status':'course_unconfirmed'}
     if course.get('enabled') is False:
         return {'status':'course_disabled'}
-    if not relink_course(db,root,value,item['course_id']):
-        return {'status':'course_path_missing','path':course['relative']}
     filt = DEFAULTS | value.get('defaults',{}) | course.get('filters',{}) | preferences(options or {})
+    # A time limit also applies to known files, retries and previously approved items.
+    # Check it before touching the archive, including directory recovery and hashing.
+    dates = [date.fromisoformat(item[k][:10]) for k in ('published','updated') if item.get(k)]
+    first,last = window(filt,today or now().date())
+    if dates and not first <= max(dates) <= last:
+        return {'status':'outside_range'}
+    if not dates and item['kind']=='题目' and item.get('due') and date.fromisoformat(item['due'][:10])<first:
+        return {'status':'outside_range','date_reason':'deadline_before_window'}
     title = ' '.join((item['title'],item.get('section','')))
     if (filt['exclude_exercises'] and '习题课' in title) or (filt['exclude_replays'] and re.search(r'课堂回放|课程回放|课堂录像|课程录像|录屏|回放',title)):
         return {'status':'excluded'}
     if filt['extensions'] and item.get('ext','') and item['ext'].lower() not in filt['extensions']:
         return {'status':'excluded'}
+    if not dates and filt['unknown_date']=='skip':
+        return {'status':'date_skip'}
+    root = chosen_root(value['root'])
     previous = db.execute('SELECT * FROM history WHERE root=? AND source=? AND revision=?',
                          (str(root),item['source'],revision(item))).fetchone()
     original = json.loads(previous['item']).get('original','') if previous else ''
     category = archive_role(item,original)
     if not selected_role(item['kind'],category,filt['kinds']):
         return {'status':'excluded','category':category}
+    if not relink_course(db,root,value,item['course_id']):
+        return {'status':'course_path_missing','path':course['relative']}
     result = lookup(db,root,item,filt,previous)|{'category':category}
     if result['status']=='missing_ask' and item['source'] in approved_items:
         result={'status':'download','category':category}
@@ -624,12 +634,6 @@ def decide(db, item, options=None, approved_items=(), today=None):
         return result
     if item['source'] in approved_items:
         return result
-    dates = [date.fromisoformat(item[k][:10]) for k in ('published','updated') if item.get(k)]
-    first,last = window(filt,today or now().date())
-    if dates and not first <= max(dates) <= last:
-        return {'status':'outside_range'}
-    if not dates and item['kind']=='题目' and item.get('due') and date.fromisoformat(item['due'][:10])<first:
-        return {'status':'outside_range','date_reason':'deadline_before_window'}
     if not dates and filt['unknown_date'] != 'allow':
         return {'status':'date_'+filt['unknown_date']}
     size = item.get('bytes') or item.get('estimated_bytes')

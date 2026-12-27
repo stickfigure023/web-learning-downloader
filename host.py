@@ -15,7 +15,7 @@ from uuid import uuid4
 import web_learning as core
 import sync_reports as reports
 
-VERSION = '0.2.3'
+VERSION = '0.2.5'
 
 
 def pick_folder():
@@ -324,7 +324,9 @@ def native_call(db, op, data):
                     outcome['target_preview']=(d/(stem+item.get('ext',''))).relative_to(root).as_posix()
             except (ValueError,OSError,KeyError) as exc:
                 outcome={'status':'item_error','error':str(exc)}
-            reports.record(db,data['token'],item,outcome)
+            # Keep the plan aligned with the request, even with an older extension.
+            if outcome['status'] != 'outside_range':
+                reports.record(db,data['token'],item,outcome)
             result.append(outcome)
         return result
     if op=='archive':

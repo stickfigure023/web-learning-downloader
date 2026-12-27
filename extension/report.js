@@ -1,5 +1,6 @@
 import {STATUS_LABELS,itemStatus} from './status-labels.js';
 import {initAppearance} from './appearance.js';
+import {rangeLabel} from './date-range.js';
 
 void initAppearance();
 
@@ -61,6 +62,7 @@ function showReport(data){
   $('metadata').hidden=false;
   $('back').hidden=false;
   $('details').textContent=[time(shown.started_at),shown.semester,origins[shown.options.origin],states[shown.state],
+    rangeLabel(shown.options.filter,shown.started_at),
     shown.reviewed_at?`已核对 ${time(shown.reviewed_at)}`:''].filter(Boolean).join(' · ');
   $('root').textContent=[shown.root,shown.options.courses.join('、')].filter(Boolean).join(' · ');
   const counts=Object.entries(data.counts).map(([status,count])=>`${STATUS_LABELS[status]||status} ${count}`);

@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, timedelta
 import hashlib
 from io import BytesIO, StringIO, TextIOWrapper
 import json
@@ -328,6 +328,54 @@ class ArchiveTest(unittest.TestCase):
             saved=core.archive(db,item,original,opts={'kinds':['课件']})
             self.assertEqual(saved['category'],'预习')
             self.assertEqual(core.decide(db,item,{'kinds':['预习']})['status'],'known')
+
+    def test_expired_history_never_touches_local_files_or_bypasses_filter(self):
+        self.save_config()
+        self.assertEqual(self.save_item()['status'],'archived')
+        today=date.fromisoformat(self.day)+timedelta(days=7)
+        with core.database() as db:
+            with patch.object(core,'chosen_root') as root, patch.object(core,'lookup') as lookup, \
+                 patch.object(core,'relink_course') as relink, patch.object(core,'digest') as digest:
+                for options,approved in [({'period':'7'},[]),({'period':'7','rehash':True},['test:1'])]:
+                    outcome=core.decide(db,self.item,options,approved,today=today)
+                    self.assertEqual(outcome,{'status':'outside_range'})
+                for operation in (root,lookup,relink,digest):
+                    operation.assert_not_called()
+            self.assertEqual(core.decide(db,self.item,{'period':'7'},today=today-timedelta(days=1))['status'],'known')
+            self.assertEqual(core.decide(db,self.item,{'period':'all'},today=today)['status'],'known')
+
+    def test_date_window_is_inclusive_and_honors_updates_and_overrides(self):
+        self.courses['test-course']['filters']={'period':'14'}
+        self.save_config()
+        today=date(2026,12,27)
+        with core.database() as db:
+            def check(published,options=None,**extra):
+                return core.decide(db,self.item|{'published':published}|extra,options,today=today)['status']
+            week={'period':'7'}
+            self.assertEqual(check('2026-12-20'),'download')
+            self.assertEqual(check('2026-12-20 23:59',week),'outside_range')
+            self.assertEqual(check('2026-12-20',week,updated='2026-12-21'),'download')
+            self.assertEqual(check('2026-12-27 23:59',week),'download')
+            self.assertEqual(check('2026-12-28',week),'outside_range')
+            self.assertEqual(check('2026-12-24',{'period':'custom','start':'2026-12-20','end':'2026-12-23'}),'outside_range')
+            self.assertEqual(check(None,week|{'unknown_date':'skip'}),'date_skip')
+            self.assertEqual(check(None,week|{'unknown_date':'allow'}),'download')
+
+    def test_old_client_plan_preserves_order_but_omits_expired_report_entries(self):
+        self.save_config()
+        self.save_item()
+        options={'period':'custom','start':self.day,'end':self.day}
+        old=self.item|{'published':'2000-01-01','source':'test:expired'}
+        with core.database() as db:
+            run=host.native_call(db,'report_start',{'mode':'scan','filter':options})
+            db.commit()
+            token=host.native_call(db,'arm',{'report_id':run})['token']
+            db.commit()
+            plan=host.native_call(db,'plan',{'token':token,'items':[old,self.item],'filter':options,'preview':True})
+            self.assertEqual([x['status'] for x in plan],['outside_range','known'])
+            report=host.native_call(db,'report_get',{'id':run})
+            self.assertEqual(report['counts'],{'known':1})
+            self.assertEqual([x['source'] for x in report['items']],['test:1'])
 
     def test_deadline_only_excludes_certainly_old_homework(self):
         self.save_config()

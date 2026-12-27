@@ -1,13 +1,13 @@
-import {HOME, LoginRequired, collect, discover, download, folderSemester, semesterKey, matchesCourseDownload} from './learn.js';
+import {HOME, LoginRequired, collect, discover, download, folderSemester, semesterKey, matchesCourseDownload, reuseAttachmentSource} from './learn.js';
+import {dateRange} from './date-range.js';
 
 const HOST = 'edu.tsinghua.web_learning_downloader';
 const ALARM = 'web-learning-queue';
 const REPORT_ACTIONS = ['report_list','report_get','report_review','retry'];
 const WORKBENCH_ACTIONS = ['startup','config','filter_defaults','filter_schema','infer','config_save','pick_folder','courses','status','run','approve','retry','host_info','pending_summary','manual_classify'];
 let active = false;
-let startupPort;
-let startupIdle;
 let startupInFlight;
+let warmHost, warmTimeout;
 
 async function openWorkbench(){
   const url=chrome.runtime.getURL('panel.html');
@@ -35,42 +35,83 @@ async function native(op, data={}) {
   return reply.result;
 }
 
-async function readStartup(){
-  clearTimeout(startupIdle);
-  if(!startupPort){
-    const connection=chrome.runtime.connectNative(HOST);
-    connection.onDisconnect.addListener(()=>{if(startupPort===connection)startupPort=undefined;});
-    startupPort=connection;
+// Keep one idle process for the next user action. Each message opens a fresh
+// database transaction. School URLs and file bodies are never cached for reuse.
+function keepWarm(connection){
+  if(warmHost){connection.close();return;}
+  warmHost=connection;
+  warmTimeout=setTimeout(releaseWarmHost,45_000);
+}
+
+function releaseWarmHost(){
+  clearTimeout(warmTimeout);
+  warmHost?.close();
+  warmHost=undefined;
+}
+chrome.runtime.onSuspend?.addListener(releaseWarmHost);
+
+function runConnection(){
+  if(warmHost){
+    const connection=warmHost;
+    clearTimeout(warmTimeout);
+    warmHost=undefined;
+    return connection;
   }
-  const port=startupPort;
-  const operations=['host_info','config','filter_schema'];
-  const replies=[];
-  let onMessage,onDisconnect;
-  try{
-    return await new Promise((resolve,reject)=>{
-      onDisconnect=()=>reject(Error(chrome.runtime.lastError?.message||'本地归档程序连接已关闭。'));
-      onMessage=reply=>{
-        if(!reply?.ok){reject(Error(reply?.error||'本地程序未返回结果'));return;}
-        replies.push(reply.result);
-        if(replies.length===operations.length){
-          const [local,config,schema]=replies;
-          resolve({local,config,schema});
-        }
-      };
-      port.onDisconnect.addListener(onDisconnect);
-      port.onMessage.addListener(onMessage);
-      for(const op of operations)port.postMessage({op});
+  let port;
+  let pending;
+  function close(){
+    const current=port;
+    port=undefined;
+    current?.disconnect();
+  }
+  function connect(){
+    const current=chrome.runtime.connectNative(HOST);
+    current.onMessage.addListener(reply=>{
+      if(port!==current||!pending)return;
+      const {resolve,reject}=pending;
+      pending=undefined;
+      if(reply?.ok)resolve(reply.result);
+      else reject(Error(reply?.error||'本地程序未返回结果'));
     });
+    current.onDisconnect.addListener(()=>{
+      const message=chrome.runtime.lastError?.message;
+      if(port!==current)return;
+      port=undefined;
+      pending?.reject(Error(message||'本地归档程序连接已关闭。'));
+      pending=undefined;
+    });
+    port=current;
+  }
+  async function request(op,data){
+    if(pending)throw Error('上一次本地操作仍在进行。');
+    if(!port)connect();
+    return new Promise((resolve,reject)=>{
+      pending={resolve,reject};
+      try{port.postMessage({op,data});}
+      catch(error){pending=undefined;close();reject(error);}
+    });
+  }
+  // Background tabs may finish together. Native Messaging uses ordered replies.
+  let tail=Promise.resolve();
+  function call(op,data={}){
+    const result=tail.then(()=>request(op,data));
+    tail=result.catch(()=>{});
+    return result;
+  }
+  return {call,close};
+}
+
+async function readStartup(){
+  const connection=runConnection();
+  try{
+    const local=await connection.call('host_info');
+    const config=await connection.call('config');
+    const schema=await connection.call('filter_schema');
+    keepWarm(connection);
+    return {local,config,schema};
   }catch(error){
-    startupPort=undefined;
-    port.disconnect();
+    connection.close();
     throw error;
-  }finally{
-    port.onDisconnect.removeListener(onDisconnect);
-    port.onMessage.removeListener(onMessage);
-    if(startupPort===port)startupIdle=setTimeout(()=>{
-      startupPort=undefined;port.disconnect();
-    },20_000);
   }
 }
 
@@ -97,21 +138,7 @@ async function fingerprint(value){
 
 const itemVersion=item=>fingerprint([item.source,item.title,item.original,item.updated,item.published,item.due,item.bytes,item.estimated_bytes,item.body_digest]);
 
-function isoDate(d) {return d.toISOString().slice(0,10);}
-
-export function cutoff(filters, time=Date.now()) {
-  const period=filters.period||'month';
-  if(period==='all')return '0001-01-01';
-  if(period==='custom')return filters.start||'0001-01-01';
-  const today=new Date(time+8*3600*1000);
-  if(period==='month'){
-    const previous=new Date(Date.UTC(today.getUTCFullYear(),today.getUTCMonth(),0));
-    previous.setUTCDate(Math.min(today.getUTCDate(),previous.getUTCDate()));
-    return isoDate(previous);
-  }
-  today.setUTCDate(today.getUTCDate()-Number(period)+1);
-  return isoDate(today);
-}
+export const cutoff=(filters,time)=>dateRange(filters,time).from;
 
 function matchCourse(course, selection) {
   if(!selection?.length)return true;
@@ -119,19 +146,22 @@ function matchCourse(course, selection) {
   return selection.some(word=>[course.name,course.id,course.code].some(x=>x?.toLowerCase().includes((aliases[word]||word).toLowerCase())));
 }
 
-async function sync(params={},taskId=null) {
-  const captured={state:'running',time:new Date().toISOString(),mode:params.mode||'sync',filter:params.filter||{},results:[],warnings:[],deferred:[],planned:[]};
-  let tab,token;
+async function sync(params={},taskId=null,connection=runConnection(),started=Date.now()) {
+  const captured={state:'running',time:new Date(started).toISOString(),mode:params.mode||'sync',filter:params.filter||{},results:[],warnings:[],deferred:[],planned:[]};
+  let token,recent;
+  const tabs=[];
   let failed=false;
-  const remaining=new Map((params.retry||params.selected||[]).map(item=>[item.source,item]));
-  await status(captured);
+  const targets=params.retry||params.selected;
+  const remaining=new Map((targets||[]).map(item=>[item.source,item]));
+  if(targets)captured.total=targets.length;
   try {
-    captured.reportId=await native('report_start',{
+    await status(captured);
+    captured.reportId=await connection.call('report_start',{
       mode:params.mode||'sync',courses:params.courses||[],filter:params.filter||{},
       origin:taskId?'agent':params.retry?'retry':params.selected?'approval':'button'
     });
-    ({token}=await native('arm',{report_id:captured.reportId}));
-    const cfg=await native('config');
+    ({token}=await connection.call('arm',{report_id:captured.reportId}));
+    const cfg=await connection.call('config');
     if(!cfg.confirmed)throw Error('先选择本地目录并确认规则');
     captured.root=cfg.root;
     if(params.expectedRoot&&(cfg.root!==params.expectedRoot||cfg.semester!==params.expectedSemester)){
@@ -145,28 +175,49 @@ async function sync(params={},taskId=null) {
     if(!cfg.explicit_semester && directorySemester && savedSemester && directorySemester!==savedSemester){
       throw Error(`资料目录属于 ${directorySemester}，请重新读取目录和课程并确认规则。`);
     }
-    tab=await chrome.tabs.create({url:HOME,active:false});
+    const tab=await chrome.tabs.create({url:HOME,active:false});
+    tabs.push(tab);
     const {courses,semester}=await discover(tab,savedSemester || directorySemester);
     captured.semester=semester;
-    const matches=courses.filter(c=>matchCourse(c,params.courses));
+    const matches=courses.filter(c=>targets?targets.some(x=>x.course_id===c.id):matchCourse(c,params.courses));
     if(!matches.length)throw Error('没有匹配的学堂课程');
     const disabled=matches.filter(course=>cfg.courses[course.id]?.enabled===false);
     if(disabled.length&&(params.courses?.length||disabled.length===matches.length)){
       captured.disabledCourses=disabled.map(course=>course.name);
       captured.warnings.push(`课程已停用，未读取资料：${captured.disabledCourses.join('、')}。要检查这门课，请在「资料目录与规则」勾选「同步这门课」。`);
     }
-    for(const course of matches){
+    const queue=matches.filter(course=>{
+      if(!cfg.courses[course.id])captured.warnings.push(`${course.name} 是新增课程，请先确认它的归档规则。`);
+      return cfg.courses[course.id] && cfg.courses[course.id].enabled!==false;
+    });
+    // Independent tabs may navigate concurrently. Wait for all active workers
+    // before closing a report or releasing its archive lock, even on failure.
+    let failure;
+    async function work(index){
+      try{
+        const page=index===0?tab:await chrome.tabs.create({url:'about:blank',active:false});
+        if(index!==0)tabs.push(page);
+        while(queue.length && !failure)await processCourse(page,queue.shift());
+      }catch(error){failure??=error;}
+    }
+    const limit=params.mode==='scan'?5:3;
+    await Promise.all(Array.from({length:Math.min(limit,queue.length)},(_,index)=>work(index)));
+    if(failure)throw failure;
+
+    async function processCourse(page,course){
       const rule=cfg.courses[course.id];
-      if(!rule){
-        captured.warnings.push(`${course.name} 是新增课程，请先确认它的归档规则。`);
-        continue;
-      }
-      if(rule.enabled===false)continue;
       const filters={...cfg.defaults,...rule.filters,...params.filter};
-      captured.course=course.name;
+      captured.course=targets?'正在核对 · '+course.name:course.name;
       await status(captured);
-      const result=await collect(tab,course,{filters,from:cutoff(filters)});
+      const result=await collect(page,course,{filters,...dateRange(filters,Date.parse(captured.time)),
+        targets:targets?.filter(x=>x.course_id===course.id)});
+      if(failure)return;
       captured.warnings.push(...result.warnings);
+      if(result.items.some(item=>item.adapter==='attachment'&&item.source.includes(':meta:'))){
+        recent??=connection.call('summary').then(data=>data.recent||[]).catch(()=>[]);
+        const history=await recent;
+        for(const item of result.items)if(item.adapter==='attachment')reuseAttachmentSource(item,history);
+      }
       if(params.selected){
         const chosen=[];
         for(const item of result.items){
@@ -176,13 +227,13 @@ async function sync(params={},taskId=null) {
           if(await itemVersion(item)===previous.version)chosen.push(item);
           else captured.warnings.push(`${item.title} 内容信息已变更，请重新预览后下载。`);
         }
-        await processItems(chosen);
+        await processItems(page,chosen);
       }else if(params.retry){
         const chosen=result.items.filter(item=>remaining.delete(item.source));
-        await processItems(chosen);
-      }else await processItems(result.items);
+        await processItems(page,chosen);
+      }else await processItems(page,result.items);
     }
-    for(const item of remaining.values())captured.warnings.push(`暂无可核实的学堂条目，或该课已停用：${item.title}`);
+    for(const item of remaining.values())captured.warnings.push(`本次筛选范围内未找到该资料，请核对日期和课程设置（${item.title}）。`);
     captured.state='done';
   } catch(error) {
     failed=true;
@@ -190,43 +241,66 @@ async function sync(params={},taskId=null) {
     captured.error=error.message;
   } finally {
     delete captured.course;
-    if(token)await native('finish',{token}).catch(e=>captured.warnings.push(e.message));
-    if(tab)await chrome.tabs.remove(tab.id).catch(()=>{});
-    if(captured.reportId) await native('report_finish',{
+    if(token)await connection.call('finish',{token}).catch(e=>captured.warnings.push(e.message));
+    await Promise.all(tabs.map(page=>chrome.tabs.remove(page.id).catch(()=>{})));
+    if(captured.reportId) await connection.call('report_finish',{
       id:captured.reportId,state:captured.state,semester:captured.semester,
       warnings:captured.warnings,error:captured.error
     }).catch(e=>captured.warnings.push(`同步报告未能结案：${e.message}`));
-    await status(captured);
-    if(taskId)await native('complete',{id:taskId,error:failed?captured.error:null,
-      summary:{state:captured.state,report_id:captured.reportId,results:captured.results,warnings:captured.warnings,deferred:captured.deferred}}).catch(()=>{});
+    captured.elapsedMs=Date.now()-started;
+    try{
+      await status(captured);
+      if(taskId)await connection.call('complete',{id:taskId,error:failed?captured.error:null,
+        summary:{state:captured.state,report_id:captured.reportId,results:captured.results,warnings:captured.warnings,deferred:captured.deferred}}).catch(()=>{});
+    }finally{
+      if(!failed && !taskId)keepWarm(connection);
+      else connection.close();
+    }
   }
   return captured;
 
-  async function processItems(items) {
+  async function processItems(page,items) {
     // Set a finite per-request limit for Native Messaging payloads, particularly web-only tasks.
     for(let start=0;start<items.length;start+=30){
       const batch=items.slice(start,start+30);
-      const plan=await native('plan',{token,items:batch,filter:params.filter,approved:params.approved,preview:params.mode==='scan'});
-      for(let i=0;i<batch.length;i++){
-        const item=batch[i], decision=plan[i];
-        if(!params.retry&&['excluded','outside_range'].includes(decision.status))continue;
+      const plan=await connection.call('plan',{token,items:batch,filter:params.filter,approved:params.approved,preview:params.mode==='scan'});
+      // Attachment URLs are independent. Course-file buttons share a tab,
+      // so those operations must remain sequential.
+      for(let i=0;i<batch.length;){
+        const pair=targets&&batch[i].adapter==='attachment'&&batch[i+1]?.adapter==='attachment';
+        if(pair){
+          const settled=await Promise.allSettled([applyDecision(batch[i],plan[i]),applyDecision(batch[i+1],plan[i+1])]);
+          const error=settled.find(x=>x.status==='rejected');
+          if(error)throw error.reason;
+          i+=2;
+        }else{
+          await applyDecision(batch[i],plan[i]);
+          i++;
+        }
+      }
+      async function applyDecision(item,decision){
+        if(!params.retry&&['excluded','outside_range'].includes(decision.status))return;
         const downloadable=['download','verify_candidate'].includes(decision.status);
         if(/_ask$/.test(decision.status)||params.mode==='scan'&&downloadable){
-          const choice={...publicItem(item),course_id:item.course_id,reason:decision.status,target:decision.target_preview||decision.path,version:await itemVersion(item)};
+          const choice={...publicItem(item),course_id:item.course_id,sectionId:item.sectionId,reason:decision.status,target:decision.target_preview||decision.path,version:await itemVersion(item)};
           (downloadable?captured.planned:captured.deferred).push(choice);
         }
         if(!downloadable||params.mode==='scan'){
           captured.results.push({...publicItem(item),...decision});
-          continue;
+          return;
         }
         let stage='download';
         try {
-          const path=item.adapter==='body'?null:await download(tab,item);
+          if(targets){
+            captured.course=(item.adapter==='body'?'正在归档':'正在下载')+' · '+(item.original||item.title);
+            await status(captured);
+          }
+          const path=item.adapter==='body'?null:await download(page,item);
           stage='archive';
-          const final=await native('archive',{token,item,path,filter:params.filter,approved:params.approved});
+          const final=await connection.call('archive',{token,item,path,filter:params.filter,approved:params.approved});
           captured.results.push({...publicItem(item),...final});
         } catch(error) {
-          await native('report_failure',{token,source:item.source,error:error.message,stage}).catch(e=>captured.warnings.push(`记录下载异常失败：${e.message}`));
+          await connection.call('report_failure',{token,source:item.source,error:error.message,stage}).catch(e=>captured.warnings.push(`记录下载异常失败：${e.message}`));
           if(error instanceof LoginRequired)throw error;
           captured.results.push({...publicItem(item),status:'download_error',error:error.message});
         }
@@ -274,11 +348,15 @@ async function handle(op,data){
     return {state:'running'};
   }
   if(op==='approve'){
+    const started=Date.now();
     if(active)throw Error('请先等待当前任务完成');
     const previous=(await chrome.storage.local.get('status')).status;
+    if(active)throw Error('请先等待当前任务完成');
+    if(previous?.state!=='done'||data.id!==previous.reportId)throw Error('配置或同步报告已变更，请重新预览。');
+    const connection=runConnection();
     active=true;
     try{
-      if(previous?.state!=='done'||data.id!==previous.reportId||await fingerprint(await native('config'))!==previous.configStamp){
+      if(await fingerprint(await connection.call('config'))!==previous.configStamp){
         throw Error('配置或同步报告已变更，请重新预览。');
       }
       if(!Array.isArray(data.sources)||!data.sources.length)throw Error('请选择要下载的资料');
@@ -286,8 +364,8 @@ async function handle(op,data){
       if(selected.length!==data.sources.length)throw Error('请选择当前报告中的待下载资料');
       void sync({courses:[...new Set(selected.map(x=>x.course_id))],selected,
         approved:selected.filter(x=>x.reason.endsWith('_ask')).map(x=>x.source),
-        configStamp:previous.configStamp,filter:previous.filter}).finally(()=>{active=false;});
-    }catch(error){active=false;throw error;}
+        configStamp:previous.configStamp,filter:previous.filter},null,connection,started).finally(()=>{active=false;});
+    }catch(error){connection.close();active=false;throw error;}
     return {state:'running'};
   }
   if(op==='retry'){

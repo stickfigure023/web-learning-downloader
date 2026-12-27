@@ -65,12 +65,13 @@ function connectNative(){
   });
   child.on('close',()=>onDisconnect.emit());
   return {onMessage,onDisconnect,disconnect:()=>child.stdin.end(),postMessage(value){
+    if(value.op==='plan')plannedSources.push(...value.data.items.map(item=>item.source));
     const data=Buffer.from(JSON.stringify(value));
     const header=Buffer.alloc(4);header.writeUInt32LE(data.length);
     child.stdin.write(Buffer.concat([header,data]));
   }};
 }
-const message=event(), alarm=event(), toolbarClick=event();
+const message=event(), alarm=event(), toolbarClick=event(), suspend=event();
 const tabs=new Map();
 const storage={};let next=1;
 function node(text,attrs={}){
@@ -78,6 +79,8 @@ function node(text,attrs={}){
 }
 function anchor(text,href){return {...node(text),href,pathname:new URL(href).pathname};}
 const downloads=[];
+const plannedSources=[];
+const visits=[];
 const remoteId='sample-lecture';
 let rejectPreview=false;
 function completedDownload(id,filename){
@@ -137,12 +140,18 @@ const activeWindows=[];
 globalThis.chrome={runtime:{id:'test',getURL:name=>extensionUrl+name,
   getContexts:async()=>[...tabs.values()].filter(t=>t.url.startsWith(extensionUrl))
     .map(t=>({tabId:t.id,windowId:1,documentUrl:t.url})),
-  onMessage:message,onInstalled:event(),onStartup:event(),sendNativeMessage:native,connectNative},
+  onMessage:message,onInstalled:event(),onStartup:event(),onSuspend:suspend,sendNativeMessage:(name,request)=>{
+    if(request.op==='plan')plannedSources.push(...request.data.items.map(item=>item.source));
+    return native(name,request);
+  },connectNative},
   action:{onClicked:toolbarClick},windows:{update:async(id,changes)=>activeWindows.push({id,...changes})},
   alarms:{onAlarm:alarm,get:async()=>true,create:async()=>{}},
-  storage:{local:{get:async key=>({[key]:storage[key]}),set:async delta=>Object.assign(storage,delta)}},
+  storage:{local:{get:async key=>structuredClone({[key]:storage[key]}),set:async delta=>Object.assign(storage,structuredClone(delta))}},
   tabs:{create:async({url,active=true})=>{const t={id:next++,url,active,status:'complete'};tabs.set(t.id,t);return t;},
-    get:async id=>tabs.get(id),update:async(id,changes)=>Object.assign(tabs.get(id),changes),remove:async id=>tabs.delete(id)},
+    get:async id=>tabs.get(id),update:async(id,changes)=>{
+      if(changes.url)visits.push(changes.url);
+      return Object.assign(tabs.get(id),changes);
+    },remove:async id=>tabs.delete(id)},
   scripting:{executeScript:async({target,world,func,args})=>{
     const tab=tabs.get(target.tabId);
     if(world==='MAIN'&&args[0]==='preview-lecture'&&rejectPreview){
@@ -179,6 +188,128 @@ function mcpTool(name,args){
   const response=JSON.parse(invoke(['--mcp'],req).toString());
   assert.equal(response.result.isError,undefined,response.result.content[0].text);
   return JSON.parse(response.result.content[0].text);
+}
+
+// Exercise the actual host and local filesystem with synthetic school pages.
+// Optional timing budgets are for local performance runs, not shared CI runners.
+async function checkSelectedBatch(){
+  const root=path.join(tmp,'batch');
+  fs.mkdirSync(root);
+  const ids=['a','b','c','d','e'].map(s=>'fixture-'+s);
+  const links=ids.flatMap((id,i)=>[
+    anchor('测试课程'+i+'(EX'+i+')',home+'course?wlkcid='+id),
+    ...['课件','作业','公告'].map((name,n)=>anchor(name,origin+'/f/wlxt/test/'+n+'?wlkcid='+id))
+  ]);
+  const selected=['fixture-a-0','fixture-a-1','fixture-b-0','fixture-c-0'];
+  const sizes=[180473,1557978,125245,60735];
+  const day=new Date(Date.now()+8*3600_000).toISOString().slice(0,10);
+  const filePath=id=>path.join(tmp,id+'.pdf');
+  const pagesMs=Number(process.env.TEST_PAGE_MS||5);
+  const transferMs=Number(process.env.TEST_TRANSFER_MS||10);
+  const budget=Number(process.env.TEST_BUDGET_MS||0);
+  const originalUpdate=chrome.tabs.update;
+  chrome.tabs.update=async(id,changes)=>{
+    if(changes.url)await delay(pagesMs);
+    return originalUpdate(id,changes);
+  };
+  const originalCreate=chrome.tabs.create;
+  const tabCounts=[];
+  chrome.tabs.create=async opts=>{
+    const tab=await originalCreate(opts);
+    tabCounts.push(tabs.size-1);
+    if(opts.url===home)await delay(pagesMs);
+    return tab;
+  };
+  const transferred=[];
+  chrome.downloads.download=async({url})=>{
+    const id=new URL(url).searchParams.get('wjid');
+    const index=selected.indexOf(id);
+    assert.ok(index>=0,'unselected file download');
+    const entry={id:downloads.length+1,url,state:'in_progress',filename:filePath(id)};
+    downloads.push(entry);
+    transferred.push(id);
+    setTimeout(()=>{
+      const content=Buffer.alloc(sizes[index],index+1);
+      content.write('%PDF-1.7\n');
+      fs.writeFileSync(entry.filename,content);
+      Object.assign(entry,{state:'complete',exists:true});
+    },transferMs);
+    return entry.id;
+  };
+  function fixture(url){
+    const base=dom(url);
+    const parsed=new URL(url);
+    const courseId=parsed.searchParams.get('wlkcid');
+    const id=parsed.searchParams.get('zyid');
+    const rows=Array.from({length:courseId===ids[4]?10:11},(_,i)=>{
+      const key=courseId+'-'+i;
+      const release=i<2||i===2&&courseId!==ids[4]?day:'2001-01-01';
+      return {...jobRow,querySelectorAll:s=>s==='td'?[node('1'),node('作业 '+key),node(release)]:
+        [anchor('作业 '+key,origin+'/f/wlxt/detail?zyid='+key)]};
+    });
+    return {...base,body:{innerText:'退出登录 暂无课件'},
+      querySelector:s=>s==='#course1'?{querySelectorAll:()=>links}:base.querySelector(s),
+      querySelectorAll(s){
+        if(s==='tr'&&parsed.pathname==='/f/wlxt/test/1')return rows;
+        if(s==='label,span,p,div,dt,th'&&id){
+          const link=anchor('下载',attachment+id);
+          const size=sizes[selected.indexOf(id)]||1024;
+          link.parentElement={parentElement:{innerText:Math.ceil(size/1024)+' KB'}};
+          return [{...attachmentLabel,parentElement:{innerText:'作业附件\n'+id+'.pdf',
+            querySelectorAll:()=>[anchor(id+'.pdf',link.href),link]}}];
+        }
+        return base.querySelectorAll(s);
+      }};
+  }
+  chrome.scripting.executeScript=async({target,func,args})=>{
+    const url=tabs.get(target.tabId).url;
+    globalThis.location=new URL(url);
+    globalThis.document=fixture(url);
+    return [{result:func(...args)}];
+  };
+  const courses=ids.map((id,i)=>({id,name:'测试课程'+i}));
+  const rules=await call('infer',{root,courses});
+  await call('config_save',{root,courses:rules,defaults:{period:'7'},confirmed:true});
+  async function run(op,data,cold=false){
+    const previous=storage.status?.reportId;
+    const connects=nativeConnections;
+    visits.length=plannedSources.length=tabCounts.length=0;
+    const start=performance.now();
+    const reply=await popup(op,data);
+    assert.equal(reply.error,undefined);
+    const done=await awaitStatus(s=>s?.reportId!==previous&&s?.state!=='running');
+    const ms=Math.round(performance.now()-start);
+    assert.equal(done.state,'done',done.error);
+    assert.deepEqual(done.warnings,[]);
+    assert.equal(tabs.size,1);
+    assert.equal(nativeConnections-connects,cold?1:0,'reuse the local host rather than relaunching per file');
+    const pages=visits.filter(url=>url.includes('zyid=')).length;
+    console.log('timing',JSON.stringify({op,ms,elapsedMs:done.elapsedMs,pages,items:plannedSources.length,
+      maxTabs:Math.max(...tabCounts),pagesMs,transferMs}));
+    if(budget)assert.ok(ms<budget,op+' exceeds '+budget+' ms');
+    return done;
+  }
+  const batchStart=performance.now();
+  const preview=await run('run',{mode:'scan',filter:{period:'7'}});
+  assert.equal(preview.planned.length,14);
+  assert.equal(Math.max(...tabCounts),5);
+  const sources=preview.planned.filter(x=>selected.includes(x.original.slice(0,-4))).map(x=>x.source);
+  assert.equal(sources.length,4);
+  const result=await run('approve',{id:preview.reportId,sources});
+  const total=Math.round(performance.now()-batchStart);
+  console.log('scan + approve (ms)',total);
+  if(budget)assert.ok(total<budget,'combined scan and download exceeds '+budget+' ms');
+  assert.deepEqual([...plannedSources].sort(),[...sources].sort());
+  assert.deepEqual([...transferred].sort(),[...selected].sort());
+  assert.equal(Math.max(...tabCounts),3);
+  assert.equal(visits.filter(url=>url.includes('zyid=')).length,4);
+  assert.equal(visits.filter(url=>url.includes('/test/')).length,3);
+  assert.ok(result.results.every(x=>x.status==='archived'),JSON.stringify(result.results));
+  for(const item of result.results)assert.deepEqual(fs.readFileSync(path.join(root,item.path)),fs.readFileSync(path.join(tmp,item.original)));
+  suspend.emit();
+  const again=await run('run',{mode:'scan',filter:{period:'7'}},true);
+  assert.equal(again.results.filter(x=>x.status==='known').length,4);
+  assert.equal(again.planned.length,10);
 }
 
 try {
@@ -301,9 +432,14 @@ try {
   const chosen=preview.planned.find(item=>item.original==='HW2.zip');
   assert.match(chosen.target,/作业\/.*\.zip$/);
   assert.match((await popup('approve',{id:'old',sources:[chosen.source]})).error,/重新预览/);
+  visits.length=plannedSources.length=0;
+  const beforeApproval=nativeConnections;
   assert.equal((await popup('approve',{id:preview.reportId,sources:[chosen.source]})).result.state,'running');
   const confirmed=await awaitStatus(s=>s?.state==='done'&&s.reportId!==preview.reportId);
   assert.equal(confirmed.results.length,1);
+  assert.equal(nativeConnections-beforeApproval,0);
+  assert.deepEqual(visits,[jobsUrl,jobDetail]);
+  assert.deepEqual(plannedSources,[chosen.source]);
   const archived=confirmed.results[0];
   assert.equal(archived.status,'archived');
   assert.equal(archived.source,chosen.source);
@@ -313,15 +449,27 @@ try {
   const repeat=await awaitStatus(s=>s?.state==='done'&&s.reportId!==confirmed.reportId);
   assert.deepEqual(repeat.results.map(item=>item.status).sort(),['download','known']);
   assert.equal(downloads.length,4);
+  // All fixtures, including the already archived lecture and the homework ZIP,
+  // are newer than this historical window. No plan or file I/O is needed.
+  visits.length=plannedSources.length=0;
+  await popup('run',{mode:'scan',filter:{period:'custom',start:'2000-01-01',end:'2000-01-07',kinds:['课件','题目']}});
+  const outside=await awaitStatus(s=>s?.state==='done'&&s.reportId!==repeat.reportId);
+  assert.deepEqual(outside.results,[]);
+  assert.deepEqual(outside.warnings,[]);
+  assert.deepEqual(plannedSources,[]);
+  assert.ok(visits.includes(jobsUrl)&&!visits.includes(jobDetail)&&!visits.includes(noticeUrl));
+  assert.deepEqual((await reportPage('report_get',{id:outside.reportId})).counts,{});
+  assert.equal(downloads.length,4);
   rules[course].enabled=false;
   await popup('config_save',{root:library,semester:online.semester,courses:rules,confirmed:true});
   await popup('run',{mode:'scan',courses:['抽象代数'],filter:{period:'30'}});
-  const skipped=await awaitStatus(s=>s?.state==='done'&&s.reportId!==repeat.reportId);
+  const skipped=await awaitStatus(s=>s?.state==='done'&&s.reportId!==outside.reportId);
   assert.deepEqual(skipped.disabledCourses,['抽象代数']);
   assert.deepEqual(skipped.results,[]);
   assert.match((await reportPage('report_get',{id:skipped.reportId})).report.warnings[0],/课程已停用.*抽象代数/);
   assert.equal(downloads.length,4);
+  await checkSelectedBatch();
   console.log('Chrome 按钮入口（模拟页面）→ 实际本机 Native Messaging → Windows 归档 → MCP 队列第二次运行去重：通过');
   console.log('从秋季切到夏季、查找历史分页课程、拦截错学期配置并归档：通过');
   console.log('同时发现 PDF 和 ZIP → 只下载选中的 ZIP → 保留原包、解压、增量去重：通过');
-} finally {fs.rmSync(tmp,{recursive:true,force:true});}
+} finally {suspend.emit();fs.rmSync(tmp,{recursive:true,force:true});}

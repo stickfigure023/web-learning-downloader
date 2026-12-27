@@ -2,6 +2,7 @@ import {STATUS_LABELS as labels,itemStatus} from './status-labels.js';
 import {initAppearance} from './appearance.js';
 import {mountSelection,readSelection,restoreSelection,selectionValue} from './filter-options.js';
 import {installerUrl} from './release.js';
+import {rangeLabel} from './date-range.js';
 
 void initAppearance();
 
@@ -342,8 +343,12 @@ function summary(value){
   const list=value.results||[]; const counts=new Map();
   for(const item of list)counts.set(item.status,(counts.get(item.status)||0)+1);
   const tally=[...counts].map(([s,n])=>`${labels[s]||s} ${n}`).join('，');
-  $('counts').textContent=[value.state==='running'?(value.course||'正在准备'):'',tally].filter(Boolean).join(' · ')
+  const progress=running&&value.total?`已处理 ${list.length}/${value.total}`:'';
+  $('counts').textContent=[progress,running?(value.course||'正在准备'):'',tally].filter(Boolean).join(' · ')
     || (value.error?'本次未完成。':disabled.length?'有课程已停用。':'本次没有可处理的资料。');
+  const dates=rangeLabel(value.filter,value.time);
+  const elapsed=Number.isFinite(value.elapsedMs)?`用时 ${(value.elapsedMs/1000).toFixed(2)} 秒`:'';
+  if(dates||elapsed)$('counts').append(node('small',[dates,elapsed].filter(Boolean).join(' · ')));
   for(const w of [...(value.error?[value.error]:[]),...(value.warnings||[])])$('warnings').append(node('li',w));
   $('loginLink').hidden=value.state!=='login_required';
   const waiting=value.state==='done'?[...(value.planned||[]),...(value.deferred||[])]:[];
@@ -620,7 +625,7 @@ async function initialize(){
     return;
   }
   const {local,config:saved,schema}=initial;
-  const compatible=local.version===expected||expected==='0.2.3'&&['0.1.14','0.2.0','0.2.1','0.2.2'].includes(local.version);
+  const compatible=local.version===expected||expected==='0.2.5'&&['0.1.14','0.2.0','0.2.1','0.2.2','0.2.3','0.2.4'].includes(local.version);
   if(!compatible){
     $('connection').hidden=false;$('hostStatus').textContent=`版本需要配套更新。扩展 ${expected}，本地归档程序 ${local.version}。`;
     return;

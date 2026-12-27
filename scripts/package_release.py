@@ -11,7 +11,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 
 PROJECT=Path(__file__).resolve().parents[1]
-EXTENSION=('appearance.js','filter-options.js','help.css','help.html','help.js','learn.js',
+EXTENSION=('appearance.js','date-range.js','filter-options.js','help.css','help.html','help.js','learn.js',
            'panel.css','panel.html','panel.js','presence.js','report.css','report.html',
            'report.js','status-labels.js','worker.js','USER_GUIDE.md')
 

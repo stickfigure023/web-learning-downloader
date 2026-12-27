@@ -1,4 +1,6 @@
 // Only rendered school pages and their normal download controls are used.
+import {withinRange} from './date-range.js';
+
 export const HOME = 'https://learn.tsinghua.edu.cn/f/wlxt/index/course/student/';
 const ORIGIN = new URL(HOME).origin;
 export class LoginRequired extends Error {}
@@ -27,13 +29,13 @@ export function classify(title, section, ext) {
 
 const nap = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-async function waitFor(read, validate, timeout = 10000) {
+async function waitFor(read, validate, timeout = 10000, interval = 200) {
   const end = Date.now() + timeout;
   let last;
   while (Date.now() < end) {
     last = await read();
     if (validate(last)) return last;
-    await nap(200);
+    await nap(interval);
   }
   throw Error('等待页面资料加载超时');
 }
@@ -41,11 +43,10 @@ async function waitFor(read, validate, timeout = 10000) {
 export async function openPage(tab, url, forceReload = false) {
   const target = schoolUrl(url);
   const before = await chrome.tabs.get(tab.id);
-  if (forceReload || before.url !== target) {
+  if (forceReload || (before.pendingUrl || before.url) !== target) {
     await chrome.tabs.update(tab.id, {url: target});
   }
-  await waitFor(() => chrome.tabs.get(tab.id), t => t.status === 'complete' && !t.pendingUrl);
-  const current = await chrome.tabs.get(tab.id);
+  const current = await waitFor(() => chrome.tabs.get(tab.id), t => t.status === 'complete' && !t.pendingUrl,10000,35);
   if (!current.url?.startsWith(ORIGIN + '/f/wlxt/')) {
     throw new LoginRequired('网络学堂登录已失效，请在 Chrome 中登录后重试。');
   }
@@ -177,18 +178,33 @@ function schoolItem(course,row,section,sectionId) {
           origin_id:row.id,adapter:'file'};
 }
 
-async function courseFiles(tab,course,options={}) {
-  if (!course.links['课件']) return [];
+async function courseFiles(tab,course,scope) {
+  const targets=scope.targets?.filter(x=>x.source.startsWith(course.id+':file:'));
+  if (!course.links['课件'] || targets?.length===0) return [];
   await openPage(tab,course.links['课件']);
   const first=await waitFor(() => fileRows(tab), r => r.empty || r.rows.length || r.section.length);
   const result=[];
   let last='';
   const sections=first.section.length?first.section:[[null,'课件',true]];
+  const missing=targets && new Set(targets.map(x=>x.source));
+  if(targets){
+    const preferred=new Set(targets.map(x=>x.sectionId));
+    sections.sort((a,b)=>Number(preferred.has(b[0]))-Number(preferred.has(a[0])));
+  }
+  let firstSection=true;
   for (const section of sections) {
-    if (options.exclude_exercises !== false && /习题课/.test(section[1])) continue;
-    const current=await getFileSection(tab,section,last);
+    if (scope.filters?.exclude_exercises !== false && /习题课/.test(section[1])) continue;
+    const [id,name,active]=section;
+    const current=await getFileSection(tab,[id,name,firstSection&&active],last);
+    firstSection=false;
     last=current.rows.map(x=>x.id).join('|');
-    result.push(...current.rows.filter(r=>r.download&&r.title).map(r=>schoolItem(course,r,section[1],section[0])));
+    for(const row of current.rows){
+      if(!row.download || !row.title)continue;
+      const item=schoolItem(course,row,section[1],section[0]);
+      if(missing && !missing.delete(item.source))continue;
+      if(withinRange(item,scope))result.push(item);
+    }
+    if(missing?.size===0)break;
   }
   return result;
 }
@@ -227,8 +243,6 @@ async function rowsInTable(tab,label=null) {
   }
   return current;
 }
-
-const newEnough = (value, from) => !value || value.slice(0,10)>=from;
 
 async function largeList(tab) {
   // It is safe to expose truncation as a warning rather than dropping records silently.
@@ -271,7 +285,8 @@ function detailDate(details,keys){
 }
 
 function entryDate(row,key) {
-  const index=row.headers.findIndex(x=>x.includes(key));
+  // “答案发布时间” must never supply the release date of the question.
+  const index=row.headers.findIndex(x=>x.includes(key) && x.includes('答案')===key.includes('答案'));
   return index>=0?published(row.cols[index]):null;
 }
 
@@ -281,13 +296,29 @@ function entryCol(row,key,fallback) {
 }
 
 export function assignmentDates(row,data){
-  const effective=entryDate(row,'生效日期') || detailDate(data,['生效日期','生效时间']);
+  const effective=entryDate(row,'生效日期') || entryDate(row,'生效时间') || detailDate(data,['生效日期','生效时间']);
   return {
     release:effective || entryDate(row,'发布时间') || entryDate(row,'发布日期') || detailDate(data,['发布日期','发布时间']),
     label:effective?'生效日期':'发布时间',
-    answer:entryDate(row,'答案发布时间') || detailDate(data,['答案发布日期','答案发布时间','答案公开时间']),
-    due:entryDate(row,'截止日期') || detailDate(data,['截止日期(GMT+8)','截止日期','截止时间'])
+    answer:entryDate(row,'答案发布时间') || entryDate(row,'答案发布日期') || entryDate(row,'答案公开时间')
+      || detailDate(data,['答案发布日期','答案发布时间','答案公开时间']),
+    due:entryDate(row,'截止日期') || entryDate(row,'截止时间') || detailDate(data,['截止日期(GMT+8)','截止日期','截止时间'])
   };
+}
+
+function wants(kinds,kind){
+  if(!kinds || kinds.includes(kind))return true;
+  if(kind==='题目')return kinds.includes('普通题目')||kinds.includes('选做题');
+  if(kind==='答案')return kinds.includes('普通答案')||kinds.includes('选做题答案');
+  return false;
+}
+
+export function needsAssignmentDetail(row,scope){
+  const kinds=scope.filters?.kinds;
+  const {release,due,answer}=assignmentDates(row,{});
+  // An old question may have a new answer visible only on its detail page.
+  return (wants(kinds,'题目') && withinRange({kind:'题目',published:release,due},scope))
+    || (wants(kinds,'答案') && withinRange({kind:'答案',published:answer},scope));
 }
 
 async function digestText(body) {
@@ -295,17 +326,62 @@ async function digestText(body) {
   return Array.from(new Uint8Array(sha), b=>b.toString(16).padStart(2,'0')).join('');
 }
 
-export async function attachmentIdentity(href) {
+// This particular route already identifies the file in two path components.
+// Other routes (e.g. /download?wjid=...) require the query to distinguish files.
+const homeworkPath=/^\/b\/wlxt\/kczy\/zy\/student\/downloadFile\/[\w-]{20}\/[\w-]{60,80}$/;
+
+export async function attachmentIdentity(href,file) {
   const {pathname,searchParams}=new URL(schoolUrl(href));
   for(const key of [...searchParams.keys()]){
     if(/^(?:_+|_?t|timestamp|cachebuster|token|access_token|session(?:_?id)?|signature|expires)$/i.test(key))searchParams.delete(key);
+  }
+  if(file && homeworkPath.test(pathname) &&
+     ![...searchParams.keys()].some(k=>/id$|^v$|^ver|revision|file|path|name|index|number|hash|digest|size/i.test(k))){
+    return pathname+':meta:'+await digestText(JSON.stringify([file.name,file.estimated]));
   }
   if(!searchParams.size)return pathname;
   searchParams.sort();
   return `${pathname}:${await digestText(searchParams.toString())}`;
 }
 
-async function details(tab,row,course,type) {
+// Reuse an existing ledger entry only for the same course, task, file path and
+// metadata. The native host still verifies the actual local file's digest.
+export function reuseAttachmentSource(item,history) {
+  const marker=item.source.lastIndexOf(':meta:');
+  if(marker<0)return;
+  const prefix=item.source.slice(0,marker);
+  const candidates=history.filter(entry=>entry.source===prefix ||
+    (entry.source.startsWith(prefix+':') && /^[a-f0-9]{64}$/.test(entry.source.slice(prefix.length+1))));
+  if(!candidates.length || new Set(candidates.map(row=>row.relative)).size!==1 ||
+     history.some(row=>row.source===item.source))return;
+  const row=candidates[0];
+  const old=row.item;
+  if(!old || ['course_id','kind','title','published','updated','ext','estimated_bytes'].some(k=>(item[k]??null)!==(old[k]??null)))return;
+  const name=s=>s?.replace(/(?: \(\d+\))+(?=\.[^.]+$)/,'');
+  if(name(old.original)===name(item.original))item.source=row.source;
+}
+
+function detailId(row,notice){
+  const url=new URL(row.url);
+  return url.searchParams.get(notice?'id':'zyid') || url.pathname+':'+entryCol(row,notice?'公告标题':'作业题目',notice?0:1);
+}
+
+// Use IDs from the preview. Resolve URLs on the live site, never from a stored download link.
+function detailTargets(course,scope,notice){
+  const kinds=notice?['公告附件']:['题目','答案'];
+  return scope.targets?.filter(x=>kinds.some(kind=>x.source.startsWith(course.id+':'+kind+':')));
+}
+
+function targetRows(rows,course,targets,notice){
+  if(!targets)return rows;
+  const kinds=notice?['公告附件']:['题目','答案'];
+  return rows.filter(row=>kinds.some(kind=>{
+    const prefix=course.id+':'+kind+':'+detailId(row,notice)+':';
+    return targets.some(x=>x.source.startsWith(prefix));
+  }));
+}
+
+async function details(tab,row,course,type,scope) {
   const url=schoolUrl(row.url);
   await openPage(tab,url);
   const data=await attached(tab,type);
@@ -313,7 +389,7 @@ async function details(tab,row,course,type) {
   const title=entryCol(row,notice?'公告标题':'作业题目',notice?0:1);
   const dates=notice?{release:entryDate(row,'发布时间'),label:'发布时间',due:null}:assignmentDates(row,data);
   const publisher=notice?entryCol(row,'发布者',1):null;
-  const id=new URL(url).searchParams.get(notice?'id':'zyid') || new URL(url).pathname+':'+title;
+  const id=detailId(row,notice);
   const res=[];
   const keys=notice?[['公告附件','公告附件',null]]:[['作业附件','题目','作业说明'],['答案附件','答案','答案说明']];
   for(const [section,kind,description] of keys){
@@ -322,10 +398,13 @@ async function details(tab,row,course,type) {
     const date_label=kind==='答案'?'答案发布时间':dates.label;
     const metadata={course_id:course.id,course_name:course.name,title,section,kind,published:date,date_label,publisher,due:dates.due,
                     location:url,report_location:notice?url:course.links['作业']};
+    if(!wants(scope.filters?.kinds,kind) || !withinRange(metadata,scope))continue;
     for(const file of files){
       const href=schoolUrl(file.href);
       if(!new URL(href).pathname.includes('/download'))continue;
-      const origin=await attachmentIdentity(href);
+      const uniquePath=files.length===1 || !files.some(other=>other!==file &&
+        new URL(other.href,HOME).pathname===new URL(href).pathname);
+      const origin=await attachmentIdentity(href,uniquePath?file:null);
       const name=file.name||title;
       const ext=name.match(/\.[A-Za-z0-9]+$/)?.[0].toLowerCase()||'';
       res.push({...metadata,title:kind==='答案'&&!notice?title+'-答案':title,original:name,source:`${course.id}:${kind}:${id}:${origin}`,
@@ -339,16 +418,18 @@ async function details(tab,row,course,type) {
   return res;
 }
 
-async function courseAssignments(tab,course,from,warnings) {
-  if(!course.links['作业'])return [];
+async function courseAssignments(tab,course,scope,warnings) {
+  const kinds=scope.filters?.kinds;
+  const targets=detailTargets(course,scope,false);
+  if(!course.links['作业'] || targets?.length===0 || (!wants(kinds,'题目')&&!wants(kinds,'答案')))return [];
   await openPage(tab,course.links['作业']);
   const meta=[];
   for(const name of ['未提交','已提交未批改','已批改']) {
     try {
       const rows=await rowsInTable(tab,name);
       if (await largeList(tab))warnings.push(`${course.name}的${name}作业列表有分页，请查看学堂补充核对。`);
-      meta.push(...rows.entries.filter(row=>!/^期中成绩|^期末成绩|考试成绩/.test(entryCol(row,'作业题目',1)))
-        .map(row=>({...row,assignmentState:name})));
+      meta.push(...targetRows(rows.entries,course,targets,false).filter(row=>!/^期中成绩|^期末成绩|考试成绩/.test(entryCol(row,'作业题目',1))));
+      if(targets?.every(target=>targetRows(meta,course,[target],false).length))break;
     } catch(error){
       if(error instanceof LoginRequired)throw error;
       warnings.push(`${course.name} ${name}：${error.message}`);
@@ -359,28 +440,34 @@ async function courseAssignments(tab,course,from,warnings) {
   for(const row of meta){
     const key=new URL(row.url).searchParams.get('zyid')||row.url;
     if(seen.has(key))continue;
-    if(row.assignmentState==='未提交'&&!newEnough(entryDate(row,'生效日期'),from))continue;
+    if(!needsAssignmentDetail(row,scope))continue;
     seen.add(key);
-    try{results.push(...await details(tab,row,course,'homework'));}
+    try{results.push(...await details(tab,row,course,'homework',scope));}
     catch(error){if(error instanceof LoginRequired)throw error;warnings.push(`${course.name} ${entryCol(row,'作业题目',1)}：${error.message}`);}
   }
   return results;
 }
 
-async function courseNotices(tab,course,from,warnings) {
-  if(!course.links['公告'])return [];
+async function courseNotices(tab,course,scope,warnings) {
+  const targets=detailTargets(course,scope,true);
+  if(!course.links['公告'] || targets?.length===0 || !wants(scope.filters?.kinds,'公告附件'))return [];
   await openPage(tab,course.links['公告']);
   const meta=[];
   for(const name of ['未过期','已过期']){
     try {
       const rows=await rowsInTable(tab,name);
       if(await largeList(tab))warnings.push(`${course.name}的${name}公告列表有分页。`);
-      meta.push(...rows.entries);
+      meta.push(...targetRows(rows.entries,course,targets,true));
+      if(targets?.every(target=>targetRows(meta,course,[target],true).length))break;
     } catch(error){if(error instanceof LoginRequired)throw error;warnings.push(`${course.name} ${name}公告：${error.message}`);}
   }
   const results=[];
-  for(const row of meta.filter(x=>newEnough(entryDate(x,'发布时间'),from)&&!/成绩/.test(entryCol(x,'公告标题',0)))){
-    try{results.push(...await details(tab,row,course,'notice'));}
+  const seen=new Set();
+  for(const row of meta){
+    if(seen.has(row.url))continue;
+    seen.add(row.url);
+    if(!withinRange({published:entryDate(row,'发布时间')},scope)||/成绩/.test(entryCol(row,'公告标题',0)))continue;
+    try{results.push(...await details(tab,row,course,'notice',scope));}
     catch(error){if(error instanceof LoginRequired)throw error;warnings.push(`${course.name} ${entryCol(row,'公告标题',0)}：${error.message}`);}
   }
   return results;
@@ -401,8 +488,8 @@ export async function collect(tab,course,scope) {
       return {items,warnings:[`${course.name}：${error.message}`]};
     }
   }
-  for(const [name,action] of [['课件',()=>courseFiles(tab,course,scope.filters)],['作业',()=>courseAssignments(tab,course,scope.from,warnings)],['公告',()=>courseNotices(tab,course,scope.from,warnings)]]){
-    try{items.push(...await action());}
+  for(const [name,action] of [['课件',courseFiles],['作业',courseAssignments],['公告',courseNotices]]){
+    try{items.push(...await action(tab,course,scope,warnings));}
     catch(error){if(error instanceof LoginRequired)throw error;warnings.push(`${course.name} ${name}：${error.message}`);}
   }
   return {items:[...new Map(items.map(x=>[x.source,x])).values()],warnings};
@@ -414,7 +501,7 @@ async function downloadFinished(id,timeout=110000) {
     const [entry]=await chrome.downloads.search({id});
     if(entry?.state==='complete'&&entry.exists&&entry.filename)return entry.filename;
     if(entry?.state==='interrupted')throw Error(`Chrome 下载中断：${entry.error||'未知原因'}`);
-    await nap(400);
+    await nap(end-Date.now()>timeout-2500?80:400);
   }
   throw Error('下载未在规定时间内完成，请稍后重试');
 }
@@ -472,7 +559,7 @@ async function waitForCourseDownload(tab,fileId,attempt,startedAt){
       if(phase==='rejected')throw Error('学堂的下载前置检查未通过，浏览器尚未接到文件。');
       if(phase==='network')throw Error(`学堂的下载前置请求失败${Number(http)>0?`（HTTP ${http}）`:''}。`);
     }
-    await nap(450);
+    await nap(Date.now()-startedAt<2500?80:450);
   }
   if(phase==='waiting')throw Error('等待学堂的下载前置检查超时。');
   if(phase==='accepted')throw Error('学堂已通过前置检查，Chrome 未出现与该课件编号对应的下载任务。');

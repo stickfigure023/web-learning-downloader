@@ -22,7 +22,7 @@ test('report page displays changes and source, and can be marked checked',async(
   globalThis.location={search:'?id=first'};
   const requests=[];
   const report={id:'first',started_at:'2026-12-06T09:00:00+08:00',finished_at:'2026-12-06T09:01:00+08:00',
-    state:'done',semester:'2026-2027秋',root:'C:/资料',options:{mode:'sync',origin:'button',courses:['抽象代数']}};
+    state:'done',semester:'2026-2027秋',root:'C:/资料',options:{mode:'sync',origin:'button',courses:['抽象代数'],filter:{period:'7'}}};
   const item={status:'archived',change:'new_version',title:'第十二周作业',course:'抽象代数',kind:'题目',
     path:'抽象代数/作业/questions/第12周作业（新版）-题目.pdf',previous_path:'抽象代数/作业/questions/第12周作业-题目.pdf',
     published:'2026-12-01 21:12',date_label:'生效日期',due:'2026-12-20 23:59',url:'https://learn.tsinghua.edu.cn/f/wlxt/zy/attach'};
@@ -44,6 +44,7 @@ test('report page displays changes and source, and can be marked checked',async(
   await fields.themeMode.listeners.change();
   assert.equal(preferences.appearance.theme,'light');
   assert.equal(fields.title.textContent,'同步报告');
+  assert.match(fields.details.textContent,/2026-11-30 至 2026-12-06/);
   assert.match(fields.body.text,/第十二周作业.*归档新版.*打开学堂.*原位置/);
   assert.match(fields.body.text,/生效日期 · 2026-12-01 21:12.*作业截止 · 2026-12-20 23:59/);
   assert.equal(fields.body.children[0].children[2].children.find(child=>child.href)?.href,item.url);
